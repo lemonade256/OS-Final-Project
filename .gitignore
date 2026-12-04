@@ -1,0 +1,6 @@
+/.venv/
+__pycache__/
+/資料/
+/data/raw/
+/trace_201708.tgz
+/alibaba-trace-2017.tar.gz
