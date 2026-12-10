@@ -2,7 +2,7 @@
 
 本專題以 Alibaba Cluster Trace 2017 的 `server_usage.csv` 分析 CPU 與記憶體使用率的分布、相關性，以及機器間的使用差異。完整規劃見 `PROJECT_PLAN.md`。
 
-[閱讀專題報告與圖表](docs/index.md)
+[瀏覽器版結果報告](docs/index.html) · [Markdown 版報告](docs/index.md)
 
 ## 資料來源
 
@@ -102,7 +102,7 @@ py -3.11 -m venv .venv
 - `outputs/tables/machine_mean_memory_utilization.csv` 按各機器的平均記憶體使用率由高到低排列，列出有效觀測筆數、九個百分位數、樣本標準差、變異數、變異係數、四分位距、中位數絕對偏差、全距、5 分鐘變動和各項排名。
 - `outputs/figures/machine_mean_memory_utilization.png` 按平均記憶體使用率由高到低排列，每個點代表一台機器。
 
-本機有 1,310 台機器、187,963 筆有效記憶體觀測。平均使用率為 48.95%，中位數為 51.24%。以 5 個百分點為一組時，50% 至未滿 55% 的區間最多，共 32,653 筆。
+本機有 1,310 台機器、187,963 筆有效記憶體觀測。平均使用率為 48.95%，中位數為 51.24%。以目前清理後的 CSV 每 5 個百分點分組時，50% 至未滿 55% 的區間最多，共 32,646 筆。
 
 百分位數採線性插值。整體統計每筆有效觀測等權，逐台統計使用該機器的有效觀測。樣本標準差、四分位距和 5 分鐘變動以百分點表示，變異係數以百分比表示。5 分鐘變動只用同台機器相隔 300 秒的有效觀測。
 
@@ -137,3 +137,25 @@ Pearson `r` 介於 -1 和 1，用來描述兩個欄位的線性關聯。正值�
 - `outputs/figures/memory_median_iqr_scatter.png`、`outputs/tables/memory_machine_patterns.csv`、`outputs/figures/memory_representative_12h.png` 是對應的記憶體分析結果。分類門檻與代表機器由記憶體數據獨立決定。
 
 兩種資源都先將 IQR 達該資源全體機器第 75 百分位的機器分為高度波動。其餘機器依該資源的使用率中位數是否達全體單機中位數的中位數，分為長期繁忙與多數閒置。門檻描述觀測期間機器間的相對使用水準。每組依中位數分成較低和較高兩半，從各半選一台有完整 144 筆觀測、最接近該半組中心的機器。
+
+### 比較同一台機器的 CPU 與記憶體
+
+完成上面兩項分類後，在專案根目錄執行以下指令。
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m src.joint_machine_patterns '.\outputs\tables\cpu_machine_patterns.csv' '.\outputs\tables\memory_machine_patterns.csv'
+```
+
+以 `machine_id` 合併兩份表，只比較同時有 CPU 和記憶體中位數的機器。各資源以這些機器的使用率中位數再取一次中位數當作分界。達分界歸為相對較高，低於分界歸為相對較低，每台機器計入一種組合。
+
+- `outputs/tables/cpu_memory_machine_patterns.csv` 記錄每台機器的兩種中位數、各自的有效觀測筆數與所屬組合。
+- `outputs/tables/cpu_memory_machine_groups.csv` 記錄四組的台數、占比、兩種分界，以及可配對和只出現在單一來源表的機器數。
+- `outputs/figures/cpu_memory_machine_quadrants.png` 的每個點是一台機器，橫軸和縱軸分別為該台的 CPU 和記憶體使用率中位數（%）。
+
+## Phase 7 結果整理
+
+在瀏覽器開啟 `docs/index.html`，可按章節查看 RQ1–RQ4、圖表、統計表、討論與限制。供網頁顯示的圖表與統計表已同步複製於 `docs/figures/` 與 `docs/tables/`，以便本機開啟與 GitHub Pages（設定從 `main` 分支的 `/docs` 資料夾部署）皆可正常載入。 [瀏覽器版結果報告](docs/index.html)
+
+## Phase 8 網頁報告
+
+在編輯器開啟 `docs/index.html` 即可修改正文與標記 `[待補充]` / `[待填]` 的框架區塊（討論、學習心得與團隊分工）。章節用 `<section>` 標記，標題在 `<h1>` 至 `<h3>`，段落在 `<p>`，圖說在 `<figcaption>`。存檔後重新整理瀏覽器即可查看。配色和排版在 `docs/report.css`。若重新執行分析腳本更新 `outputs/`，發布前請同步複製更新後的圖檔與 CSV 到 `docs/figures/` 及 `docs/tables/`。

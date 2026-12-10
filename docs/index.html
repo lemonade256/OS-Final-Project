@@ -1,0 +1,785 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="以 Alibaba Cluster Trace 2017 分析叢集 CPU 與記憶體使用率分布、相關性與機器間差異的作業系統期末專題報告。">
+  <title>CPU 與記憶體使用率分析｜作業系統專題</title>
+  <link rel="stylesheet" href="report.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23174a76'/%3E%3Cpath d='M16 42h8V28h-8zm12 0h8V18h-8zm12 0h8V24h-8z' fill='%23ffffff'/%3E%3C/svg%3E">
+</head>
+<body>
+  <!-- 正文在 main 裡。標題用 h1 到 h3，段落用 p，圖說用 figcaption。 -->
+  <!-- 標記「[待補充]」的區塊為預留框架，請依組內討論與實際分工自行填寫。 -->
+  <a class="skip-link" href="#main">跳到報告內容</a>
+
+  <div class="layout">
+    <!-- 章節導覽的 href 對應下方 section 的 id。 -->
+    <aside class="sidebar" id="contents">
+      <p class="site-title">作業系統專題</p>
+      <p class="site-subtitle">Alibaba Cluster Trace 2017</p>
+      <nav aria-label="報告章節">
+        <a href="#questions">01　研究背景與問題</a>
+        <a href="#dataset">02　資料集與清理</a>
+        <a href="#method">03　分析方法</a>
+        <a href="#distribution">04　使用率分布（RQ1・RQ2）</a>
+        <a href="#correlation">05　相關性分析（RQ3）</a>
+        <a href="#machines">06　機器比較與波動（RQ4）</a>
+        <a href="#discussion">07　討論與 OS 概念</a>
+        <a href="#learning">08　學習心得</a>
+        <a href="#conclusion">09　結論與未來工作</a>
+        <a href="#reproduce">10　重現分析</a>
+        <a href="#references">11　參考資料與分工</a>
+      </nav>
+      <p class="sidebar-repo">
+        <a href="https://github.com/Eden1111/OS-Final-Project" target="_blank" rel="noopener">GitHub 專案與程式碼 ↗</a>
+      </p>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <header class="report-title" id="overview">
+        <p class="eyebrow">作業系統期末專題報告</p>
+        <h1><span>CPU 與記憶體</span> <span>使用率分析</span></h1>
+        <p class="subtitle">以 Alibaba Cluster Trace 2017 伺服器使用紀錄為例，檢視整體資源分布、線性關聯與機器間使用差異。</p>
+        <ul class="meta-list" aria-label="專題基本資訊">
+          <li><strong>資料集</strong>：Alibaba Cluster Trace 2017（<code>server_usage.csv</code>）</li>
+          <li><strong>工具</strong>：Python 3.11 · pandas · matplotlib</li>
+          <li><strong>程式庫</strong>：<a href="https://github.com/Eden1111/OS-Final-Project" target="_blank" rel="noopener">Eden1111/OS-Final-Project</a></li>
+        </ul>
+
+        <!-- 關鍵數據總覽卡（均來自已驗證輸出表） -->
+        <div class="kpi-grid" aria-label="關鍵統計數據">
+          <div class="kpi-card">
+            <strong>187,963</strong>
+            <span>伺服器觀測筆數（1,310 台機器）</span>
+          </div>
+          <div class="kpi-card">
+            <strong>26.26%</strong>
+            <span>CPU 使用率中位數（平均 26.47%）</span>
+          </div>
+          <div class="kpi-card">
+            <strong>51.24%</strong>
+            <span>記憶體使用率中位數（平均 48.95%）</span>
+          </div>
+          <div class="kpi-card">
+            <strong>r = 0.7782</strong>
+            <span>CPU 與記憶體 Pearson 相關係數</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 01 研究背景與問題 -->
+      <section id="questions">
+        <h2>01　研究背景與問題</h2>
+        <p>
+          作業系統的核心工作之一是管理 CPU、記憶體等硬體資源。在由多台伺服器組成的叢集環境中，
+          工作負載分散於不同機器上，資源可能出現閒置、偏高或高度波動等情形。
+          本專題以公開的真實叢集追蹤資料出發，從整體與逐台機器兩個層次回答四項研究問題：
+        </p>
+        <div class="card-grid">
+          <article class="info-card">
+            <span class="card-tag">RQ1</span>
+            <h3>CPU 使用率分布</h3>
+            <p>叢集的 CPU 使用率呈現什麼分布？整體平均、中位數、百分位數與各台機器平均水準為何？</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">RQ2</span>
+            <h3>記憶體使用率分布</h3>
+            <p>叢集的記憶體使用率呈現什麼分布？與 CPU 相比，典型使用水準與分散程度有何差異？</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">RQ3</span>
+            <h3>CPU 與記憶體相關性</h3>
+            <p>在同一筆觀測中，CPU 使用率與記憶體使用率是否具有明顯的線性相關性？</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">RQ4</span>
+            <h3>機器間資源使用不均衡</h3>
+            <p>不同機器的使用水準與波動幅度有多大差異？是否存在高 CPU 低記憶體或低 CPU 高記憶體的機器？</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 02 資料集與清理 -->
+      <section id="dataset">
+        <h2>02　資料集與清理</h2>
+        <p>
+          本研究採用阿里巴巴公開釋出的 <strong>Alibaba Cluster Trace 2017（ClusterData201708）</strong>，
+          分析其中的機器資源使用紀錄 <code>server_usage.csv</code>。
+          原始檔案共 <strong>187,963 筆</strong>紀錄、涵蓋 <strong>1,310 台機器</strong>，無標題列且每列 8 欄。
+          時間戳記為相對於追蹤起點的秒數，範圍自 <strong>39,600 秒至 82,500 秒</strong>，
+          涵蓋約 <strong>12 小時</strong>、共 <strong>144 個取樣時間點</strong>（相鄰間隔 300 秒 / 5 分鐘）。
+        </p>
+
+        <h3>資料規格與使用欄位</h3>
+        <table aria-label="本專題保留的四個分析欄位">
+          <thead>
+            <tr>
+              <th scope="col">欄位名稱</th>
+              <th scope="col">資料型態</th>
+              <th scope="col">單位</th>
+              <th scope="col">在分析中的用途</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>timestamp</code></th>
+              <td>整數（Int64）</td>
+              <td>秒</td>
+              <td>相對時間戳記，用於排序、5 分鐘變動與 12 小時時序比較。</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>machine_id</code></th>
+              <td>整數（Int64）</td>
+              <td>識別碼</td>
+              <td>辨識各台伺服器，用於逐台統計、分類與雙資源配對。</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>cpu_util_percent</code></th>
+              <td>浮點數（Float64）</td>
+              <td>%（0–100）</td>
+              <td>該機器在該取樣點的 CPU 使用率。</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>mem_util_percent</code></th>
+              <td>浮點數（Float64）</td>
+              <td>%（0–100）</td>
+              <td>該機器在該取樣點的正規化記憶體使用率。</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>資料清理規則與結果</h3>
+        <p>
+          清理程式逐列驗證原始 CSV 具 8 欄後選取前 4 欄，檢查整數識別欄與 0% 至 100%（含端點）的有效範圍。
+          若時間戳記或機器 ID 無效，或兩種使用率皆缺漏則移除整筆；若僅單一使用率缺漏則保留該列，使另一項有效值仍可納入對應統計，並排除四欄完全重複的紀錄。
+        </p>
+        <table aria-label="資料清理前後筆數與有效觀測統計">
+          <thead>
+            <tr>
+              <th scope="col">檢查項目</th>
+              <th scope="col">筆數</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">清理前總紀錄數</th>
+              <td>187,963</td>
+            </tr>
+            <tr>
+              <th scope="row">移除筆數（含無效鍵值與完全重複）</th>
+              <td>0</td>
+            </tr>
+            <tr>
+              <th scope="row">清理後總紀錄數</th>
+              <td>187,963</td>
+            </tr>
+            <tr>
+              <th scope="row">CPU 有效觀測筆數（排除 1 筆空值：機器 618、時間戳記 49,200）</th>
+              <td>187,962</td>
+            </tr>
+            <tr>
+              <th scope="row">記憶體有效觀測筆數</th>
+              <td>187,963</td>
+            </tr>
+            <tr>
+              <th scope="row">CPU 與記憶體皆有效的完整配對筆數</th>
+              <td>187,962</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="callout">
+          <strong>資料使用與解讀提醒：</strong>
+          原始資料的記憶體使用率為正規化百分比，不可直接換算為實際 GB 容量；
+          且所有分析僅代表本 12 小時觀測檔中的 1,310 台機器，不可直接推論所有大型叢集。
+        </div>
+
+        <p class="links">
+          <a href="tables/cleaning_summary.csv">清理摘要 CSV</a>
+          <a href="tables/basic_utilization_stats.csv">基本統計 CSV</a>
+          <a href="https://github.com/alibaba/clusterdata/blob/master/cluster-trace-v2017/schema.csv" target="_blank" rel="noopener">官方欄位規格（schema.csv）↗</a>
+        </p>
+      </section>
+
+      <!-- 03 分析方法 -->
+      <section id="method">
+        <h2>03　分析方法</h2>
+        <p>
+          本專題以模組化 Python 腳本串接資料檢查、清理、統計與視覺化流程，每階段均附可重現的輸入輸出與單元測試（Phase 1–5 共 22 項單元測試）。
+        </p>
+        <ol class="pipeline" aria-label="分析流程步驟">
+          <li>
+            <strong>1. 格式檢查</strong>
+            <span>驗證 8 欄結構、無標題列與必填欄位異常（<code>src/check_data.py</code>）</span>
+          </li>
+          <li>
+            <strong>2. 清理驗證</strong>
+            <span>型態與 0–100% 範圍檢驗、重複檢查與空值保留策略（<code>src/data_cleaning.py</code>）</span>
+          </li>
+          <li>
+            <strong>3. 整體分布</strong>
+            <span>計算平均、中位數、標準差、百分位數、5% 組距直方圖與逐台排名（RQ1・RQ2）</span>
+          </li>
+          <li>
+            <strong>4. 相關性配對</strong>
+            <span>以同列完整配對計算 Pearson 相關係數並繪製散佈圖（RQ3）</span>
+          </li>
+          <li>
+            <strong>5. 逐台分類與四象限</strong>
+            <span>以單機中位數與四分位距（IQR）區分波動型態、挑出代表機器並做雙資源四象限比較（RQ4）</span>
+          </li>
+        </ol>
+      </section>
+
+      <!-- 04 RQ1 與 RQ2：描述統計與直方圖 -->
+      <section id="distribution">
+        <h2>04　RQ1 與 RQ2　使用率分布</h2>
+        <p>
+          整體分布以每筆有效觀測等權計算。CPU 使用率中位數為 <strong>26.26%</strong>，
+          記憶體使用率中位數為 <strong>51.24%</strong>，兩者相差 <strong>24.98 個百分點</strong>。
+          P25 至 P75 涵蓋中間一半的觀測，P95 表示約 95% 的觀測值落於該數值以下。
+        </p>
+
+        <table aria-label="CPU 與記憶體使用率描述統計">
+          <thead>
+            <tr>
+              <th scope="col">統計量</th>
+              <th scope="col">CPU</th>
+              <th scope="col">記憶體</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">有效觀測筆數</th>
+              <td>187,962</td>
+              <td>187,963</td>
+            </tr>
+            <tr>
+              <th scope="row">平均值</th>
+              <td>26.47%</td>
+              <td>48.95%</td>
+            </tr>
+            <tr>
+              <th scope="row">中位數（P50）</th>
+              <td>26.26%</td>
+              <td>51.24%</td>
+            </tr>
+            <tr>
+              <th scope="row">四分位區間（P25–P75）</th>
+              <td>18.78%–34.20%</td>
+              <td>39.96%–58.38%</td>
+            </tr>
+            <tr>
+              <th scope="row">P95 / P99</th>
+              <td>43.86% / 50.36%</td>
+              <td>67.44% / 73.92%</td>
+            </tr>
+            <tr>
+              <th scope="row">樣本標準差</th>
+              <td>10.66 百分點</td>
+              <td>13.19 百分點</td>
+            </tr>
+            <tr>
+              <th scope="row">最小值–最大值</th>
+              <td>0.50%–89.72%</td>
+              <td>2.30%–95.42%</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <figure class="figure-card" id="fig-01">
+          <div class="figure-meta">
+            <span>圖 01 / 10</span>
+            <span>RQ1 · CPU 分布</span>
+          </div>
+          <h3>整體 CPU 使用率如何分布？</h3>
+          <a href="figures/cpu_utilization_histogram.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_utilization_histogram.png"
+                 width="1620" height="828" loading="lazy"
+                 alt="CPU 使用率直方圖，橫軸為使用率百分比，縱軸為觀測筆數，最高柱位於 20% 至未滿 25%。">
+          </a>
+          <figcaption>
+            以 5 個百分點為一組，最多觀測落在 20% 至未滿 25%（31,750 筆），顯示典型 CPU 使用率約在四分之一左右。
+            <!-- [待補充] 可在此補充對右尾高負載區間（如超過 P95 的 43.86%）的觀察 -->
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_utilization_histogram.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-02">
+          <div class="figure-meta">
+            <span>圖 02 / 10</span>
+            <span>RQ1 · 逐台 CPU 排名</span>
+          </div>
+          <h3>各台機器的平均 CPU 使用率差距有多大？</h3>
+          <a href="figures/machine_mean_cpu_utilization.png" target="_blank" rel="noopener">
+            <img src="figures/machine_mean_cpu_utilization.png"
+                 width="1620" height="828" loading="lazy"
+                 alt="1,310 台機器依平均 CPU 使用率由高至低排列的散佈比較圖。">
+          </a>
+          <figcaption>
+            1,310 台機器的平均 CPU 使用率介於 0.68% 與 47.27% 之間，呈現明顯的機器間落差。
+            平均值會平滑掉短時尖峰，波動分析詳見第 06 節。
+          </figcaption>
+          <p class="figure-action"><a href="figures/machine_mean_cpu_utilization.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-03">
+          <div class="figure-meta">
+            <span>圖 03 / 10</span>
+            <span>RQ2 · 記憶體分布</span>
+          </div>
+          <h3>整體記憶體使用率如何分布？</h3>
+          <a href="figures/memory_utilization_histogram.png" target="_blank" rel="noopener">
+            <img src="figures/memory_utilization_histogram.png"
+                 width="1620" height="828" loading="lazy"
+                 alt="記憶體使用率直方圖，橫軸為使用率百分比，縱軸為觀測筆數，最高柱位於 50% 至未滿 55%。">
+          </a>
+          <figcaption>
+            以 5 個百分點為一組，最多觀測落在 50% 至未滿 55%（32,646 筆），整體中心位置明顯高於 CPU 使用率。
+            <!-- [待補充] 可在此補充記憶體分布相較於 CPU 的左偏現象（平均 48.95% 低於中位數 51.24%） -->
+          </figcaption>
+          <p class="figure-action"><a href="figures/memory_utilization_histogram.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-04">
+          <div class="figure-meta">
+            <span>圖 04 / 10</span>
+            <span>RQ2 · 逐台記憶體排名</span>
+          </div>
+          <h3>各台機器的平均記憶體使用率差距有多大？</h3>
+          <a href="figures/machine_mean_memory_utilization.png" target="_blank" rel="noopener">
+            <img src="figures/machine_mean_memory_utilization.png"
+                 width="1620" height="828" loading="lazy"
+                 alt="1,310 台機器依平均記憶體使用率由高至低排列的散佈比較圖。">
+          </a>
+          <figcaption>
+            1,310 台機器的平均記憶體使用率介於 4.44% 與 84.46% 之間，高低端差距約 80 個百分點。
+          </figcaption>
+          <p class="figure-action"><a href="figures/machine_mean_memory_utilization.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <p class="links">
+          <a href="tables/cpu_utilization_stats.csv">CPU 統計 CSV</a>
+          <a href="tables/memory_utilization_stats.csv">記憶體統計 CSV</a>
+        </p>
+      </section>
+
+      <!-- 05 RQ3：Pearson 相關係數 -->
+      <section id="correlation">
+        <h2>05　RQ3　CPU 與記憶體的相關性</h2>
+        <p>
+          將同一台機器在同一筆觀測中的 CPU 與記憶體使用率配對，共得 <strong>187,962 組</strong>完整配對（略過 1 筆 CPU 空值）。
+          Pearson 相關係數為 <strong>r = 0.778209</strong>，顯示整體觀測中 CPU 使用率較高時，記憶體使用率也傾向較高。
+        </p>
+
+        <figure class="figure-card" id="fig-05">
+          <div class="figure-meta">
+            <span>圖 05 / 10</span>
+            <span>RQ3 · 雙資源相關性</span>
+          </div>
+          <h3>CPU 與記憶體使用率是否同步上升？</h3>
+          <a href="figures/cpu_memory_scatter.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_memory_scatter.png"
+                 width="1440" height="1080" loading="lazy"
+                 alt="橫軸為 CPU 使用率百分比、縱軸為記憶體使用率百分比的散佈圖，點群整體往右上方延伸。">
+          </a>
+          <figcaption>
+            每個點是一筆完整配對（共 187,962 筆）。整體呈現明顯正線性趨勢，但同一 CPU 水準下記憶體仍有相當離散範圍；
+            且此係數混合了機器間差異與單機多次取樣，不能直接推論因果關係。
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_memory_scatter.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <p class="links">
+          <a href="tables/cpu_memory_correlation.csv">相關係數 CSV</a>
+        </p>
+      </section>
+
+      <!-- 06 RQ4：逐台比較與波動 -->
+      <section id="machines">
+        <h2>06　RQ4　各台機器的使用型態與波動</h2>
+
+        <h3>同一台機器的 CPU 與記憶體四象限比較</h3>
+        <p>
+          先以每台機器的有效觀測分別算出 CPU 與記憶體使用率中位數，再依 <code>machine_id</code> 配對全部 <strong>1,310 台機器</strong>。
+          取全體配對機器中位數的中位數作為相對分界：CPU 為 <strong>27.40%</strong>、記憶體為 <strong>52.63%</strong>。
+          達到或高於分界歸為「相對較高」，低於分界歸為「相對較低」。
+        </p>
+
+        <table aria-label="同一台機器的四種相對資源使用型態">
+          <thead>
+            <tr>
+              <th scope="col">資源使用型態</th>
+              <th scope="col">機器數</th>
+              <th scope="col">占比</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">CPU 較高、記憶體較高</th>
+              <td>524</td>
+              <td>40.00%</td>
+            </tr>
+            <tr>
+              <th scope="row">CPU 較低、記憶體較低</th>
+              <td>523</td>
+              <td>39.92%</td>
+            </tr>
+            <tr>
+              <th scope="row">CPU 較高、記憶體較低</th>
+              <td>132</td>
+              <td>10.08%</td>
+            </tr>
+            <tr>
+              <th scope="row">CPU 較低、記憶體較高</th>
+              <td>131</td>
+              <td>10.00%</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">合計</th>
+              <td>1,310</td>
+              <td>100.00%</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <figure class="figure-card" id="fig-06">
+          <div class="figure-meta">
+            <span>圖 06 / 10</span>
+            <span>RQ4 · 雙資源四象限</span>
+          </div>
+          <h3>哪些機器的 CPU 與記憶體使用水準不對稱？</h3>
+          <a href="figures/cpu_memory_machine_quadrants.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_memory_machine_quadrants.png"
+                 width="1776" height="1184" loading="lazy"
+                 alt="逐台機器的 CPU 與記憶體使用率中位數散佈圖，以兩條分界線分成四組象限。">
+          </a>
+          <figcaption>
+            每個點是一台機器。約八成機器落在同高或同低象限，但仍有 <strong>263 台（20.08%）</strong>
+            落於一高一低的對角象限（右下 132 台偏 CPU、左上 131 台偏記憶體）。
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_memory_machine_quadrants.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <p class="links">
+          <a href="tables/cpu_memory_machine_groups.csv">四組統計 CSV</a>
+          <a href="tables/cpu_memory_machine_patterns.csv">逐台使用型態 CSV</a>
+        </p>
+
+        <h3>各台機器的波動幅度（中位數 × 四分位距）與代表機器時序</h3>
+        <p>
+          為檢視單機在 12 小時內的穩定程度，以四分位距（IQR = P75 − P25）衡量中間一半觀測的變動幅度。
+          各資源先將 IQR 達全體機器第 75 百分位者歸為「高度波動」（CPU 分界約 13.26 百分點；記憶體分界約 10.33 百分點），
+          其餘再依使用率中位數劃分為相對較高（圖中標示為「長期繁忙」）與相對較低（「多數閒置」）。
+        </p>
+
+        <table aria-label="依中位數與四分位距分類的機器數">
+          <thead>
+            <tr>
+              <th scope="col">分類型態</th>
+              <th scope="col">CPU（台）</th>
+              <th scope="col">記憶體（台）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">高度波動（IQR ≥ P75）</th>
+              <td>328</td>
+              <td>328</td>
+            </tr>
+            <tr>
+              <th scope="row">其餘中位數較高（長期繁忙）</th>
+              <td>503</td>
+              <td>521</td>
+            </tr>
+            <tr>
+              <th scope="row">其餘中位數較低（多數閒置）</th>
+              <td>479</td>
+              <td>461</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <figure class="figure-card" id="fig-07">
+          <div class="figure-meta">
+            <span>圖 07 / 10</span>
+            <span>RQ4 · CPU 波動分類</span>
+          </div>
+          <h3>各台機器的 CPU 使用水準與波動如何分群？</h3>
+          <a href="figures/cpu_median_iqr_scatter.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_median_iqr_scatter.png"
+                 width="2357" height="1496" loading="lazy"
+                 alt="各台機器的 CPU 四分位距與中位數散佈圖，區分高度波動、長期繁忙與多數閒置三組。">
+          </a>
+          <figcaption>
+            共 917 台（70.0%）集中於 IQR 10–15 百分點且中位數 15%–35% 的區域；
+            六台代表機器依序為長期繁忙（1051、910）、多數閒置（498、208）、高度波動（835、1215）。
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_median_iqr_scatter.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-08">
+          <div class="figure-meta">
+            <span>圖 08 / 10</span>
+            <span>RQ4 · CPU 12 小時時序</span>
+          </div>
+          <h3>三類 CPU 代表機器在 12 小時內如何變化？</h3>
+          <a href="figures/cpu_representative_12h.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_representative_12h.png"
+                 width="2665" height="1947" loading="lazy"
+                 alt="六台代表機器在約 12 小時內的 CPU 使用率折線圖。">
+          </a>
+          <figcaption>
+            每組選取具完整 144 筆取樣的兩台代表機器，以相同座標軸呈現 0 至 12 小時的 CPU 曲線。
+            <!-- [待補充] 請依實際觀察簡述這三組曲線形態差異（例如波動幅度、週期或平穩區間） -->
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_representative_12h.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-09">
+          <div class="figure-meta">
+            <span>圖 09 / 10</span>
+            <span>RQ4 · 記憶體波動分類</span>
+          </div>
+          <h3>各台機器的記憶體使用水準與波動如何分群？</h3>
+          <a href="figures/memory_median_iqr_scatter.png" target="_blank" rel="noopener">
+            <img src="figures/memory_median_iqr_scatter.png"
+                 width="2357" height="1496" loading="lazy"
+                 alt="各台機器的記憶體四分位距與中位數散佈圖，區分三種使用型態。">
+          </a>
+          <figcaption>
+            共 984 台（75.1%）集中於 IQR 6–12 百分點且中位數 30%–65% 區域；
+            六台代表機器依序為長期繁忙（5、669）、多數閒置（421、208）、高度波動（277、334）。
+          </figcaption>
+          <p class="figure-action"><a href="figures/memory_median_iqr_scatter.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-10">
+          <div class="figure-meta">
+            <span>圖 10 / 10</span>
+            <span>RQ4 · 記憶體 12 小時時序</span>
+          </div>
+          <h3>三類記憶體代表機器在 12 小時內如何變化？</h3>
+          <a href="figures/memory_representative_12h.png" target="_blank" rel="noopener">
+            <img src="figures/memory_representative_12h.png"
+                 width="2665" height="1947" loading="lazy"
+                 alt="六台代表機器在約 12 小時內的記憶體使用率折線圖。">
+          </a>
+          <figcaption>
+            同以 144 筆完整觀測繪製六台記憶體代表機器的 12 小時變化，可與圖 08 對照兩種資源的穩定性差異。
+            <!-- [待補充] 請依實際觀察簡述記憶體曲線與 CPU 曲線的變化差異 -->
+          </figcaption>
+          <p class="figure-action"><a href="figures/memory_representative_12h.png" target="_blank" rel="noopener">檢視原圖 ↗</a></p>
+        </figure>
+
+        <p class="links">
+          <a href="tables/cpu_machine_patterns.csv">CPU 分類 CSV</a>
+          <a href="tables/memory_machine_patterns.csv">記憶體分類 CSV</a>
+        </p>
+      </section>
+
+      <!-- 07 討論與作業系統概念連結（框架預留供組員充實） -->
+      <section id="discussion">
+        <h2>07　討論與作業系統概念連結</h2>
+        <p class="note">以下為討論章節架構，請結合課堂學到的作業系統概念與上述數據補充說明，並避免超出資料範圍推論因果。</p>
+
+        <article class="discussion-item">
+          <h3>1. 記憶體典型使用率高於 CPU 的現象（RQ1・RQ2）</h3>
+          <p>
+            本資料中記憶體中位數（51.24%）比 CPU（26.26%）高出 24.98 個百分點。
+          </p>
+          <p class="placeholder">
+            [待補充] 從作業系統資源管理角度討論：為何伺服器記憶體通常維持較高占比（例如常駐服務、頁面快取或容器預留記憶體），而 CPU 需保留較多餘裕以應對突發運算與降低排程延遲？
+          </p>
+        </article>
+
+        <article class="discussion-item">
+          <h3>2. 高正相關背後的意義與限制（RQ3）</h3>
+          <p>
+            整體配對呈現顯著正線性關聯（<code>r = 0.778209</code>），表示多數情況下高 CPU 伴隨較高記憶體使用。
+          </p>
+          <p class="placeholder">
+            [待補充] 討論相關性與因果關係的差別，以及為何混合「機器間差異」與「同台機器多次觀測」可能放大整體相關係數。
+          </p>
+        </article>
+
+        <article class="discussion-item">
+          <h3>3. 機器間不對稱與高度波動的排程啟示（RQ4）</h3>
+          <p>
+            四象限比較顯示 263 台（20.08%）機器呈現「高 CPU 低記憶體」或「低 CPU 高記憶體」的不對稱狀態，且各有 328 台落於高波動組。
+          </p>
+          <p class="placeholder">
+            [待補充] 連結多維資源排程（CPU + Memory bin-packing）、資源碎片化（stranding），以及資源隔離 / 動態調度（如線上服務與批次工作混部）的討論。
+          </p>
+        </article>
+
+        <article class="discussion-item">
+          <h3>4. 研究限制（Limitations）</h3>
+          <ul>
+            <li><strong>時間與樣本範圍</strong>：結果僅涵蓋 <code>server_usage.csv</code> 約 12 小時內 1,310 台機器的觀測，未涵蓋跨日或跨週期變化。</li>
+            <li><strong>指標限制</strong>：使用率為正規化百分比，無法換算成實際核心數或 GB，也缺乏工作負載類型與延遲等效能指標，不能直接判定是否發生資源瓶頸。</li>
+            <li><strong>相關性限制</strong>：整體 Pearson 係數未拆分機器內與機器間變異，亦無法推論因果關係。</li>
+          </ul>
+        </article>
+      </section>
+
+      <!-- 08 學習心得（框架預留供組員補充） -->
+      <section id="learning">
+        <h2>08　學習心得（What We Learned）</h2>
+        <p class="note">請依組員實際執行本專題的收穫，改寫或擴充以下四個面向。</p>
+        <div class="card-grid">
+          <article class="info-card">
+            <span class="card-tag">01</span>
+            <h3>資料檢驗與前處理的重要性</h3>
+            <p class="placeholder">[待補充] 例如：處理無標題列 CSV、檢出第 37,562 筆缺失值並決定保留有效記憶體觀測的實務經驗。</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">02</span>
+            <h3>整體平均會掩蓋單機差異</h3>
+            <p class="placeholder">[待補充] 例如：只看整體平均與 r = 0.7782 時，容易忽略仍有 20.08% 機器呈資源不對稱及 328 台高波動機器。</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">03</span>
+            <h3>將統計圖表連結回 OS 行為</h3>
+            <p class="placeholder">[待補充] 例如：如何透過 CPU / 記憶體分布與時序曲線思考叢集資源配置與排程限制。</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">04</span>
+            <h3>建立可重現與可驗證的分析流程</h3>
+            <p class="placeholder">[待補充] 例如：撰寫 22 項單元測試、記錄套件版本與維護程式文件對團隊協作的幫助。</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 09 結論與未來工作 -->
+      <section id="conclusion">
+        <h2>09　結論與未來工作</h2>
+        <p>
+          本專題以 Alibaba Cluster Trace 2017 的 187,963 筆伺服器紀錄回答了四項研究問題：
+          在約 12 小時的觀測期間內，記憶體典型使用率（中位數 51.24%）顯著高於 CPU（中位數 26.26%）；
+          整體 CPU 與記憶體使用率呈明顯正相關（<code>r = 0.778209</code>）；
+          但在逐台比較時，仍有 263 台（20.08%）機器呈現單側偏高，且各台機器的波動幅度差異甚大。
+        </p>
+        <p>
+          <strong>未來工作方向：</strong>
+          後續可結合同一資料集內的 <code>server_event.csv</code>、<code>container_usage.csv</code> 與 <code>batch_instance.csv</code>，
+          進一步檢視線上容器與離線批次任務如何影響單機波動與資源不對稱，並以更長時段追蹤各機器型態是否隨時間轉移。
+        </p>
+      </section>
+
+      <!-- 10 重現分析 -->
+      <section id="reproduce">
+        <h2>10　重現分析</h2>
+        <p>
+          取得專案程式碼並依官方說明準備原始 <code>server_usage.csv</code> 後，
+          於專案根目錄的 PowerShell 依序執行以下指令，即可建立環境、驗證測試並重建全部表格與圖表。
+        </p>
+        <pre><code># 1. 取得專案並建立 Python 3.11 虛擬環境
+git clone https://github.com/Eden1111/OS-Final-Project.git
+cd OS-Final-Project
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 2. 執行單元測試與原始資料檢查（Phase 1）
+.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -X utf8 .\src\check_data.py '.\資料\server_usage.csv'
+
+# 3. 依序執行清理與 RQ1–RQ4 分析（Phase 2–6）
+$projectPython = '.\.venv\Scripts\python.exe'
+$cleanCsv = '.\data\processed\server_usage_clean.csv'
+$cpuPatterns = '.\outputs\tables\cpu_machine_patterns.csv'
+$memoryPatterns = '.\outputs\tables\memory_machine_patterns.csv'
+
+&amp; $projectPython -X utf8 -m src.data_cleaning '.\資料\server_usage.csv'
+&amp; $projectPython -X utf8 -m src.cpu_analysis $cleanCsv
+&amp; $projectPython -X utf8 -m src.memory_analysis $cleanCsv
+&amp; $projectPython -X utf8 -m src.correlation_analysis $cleanCsv
+&amp; $projectPython -X utf8 -m src.cpu_patterns $cleanCsv
+&amp; $projectPython -X utf8 -m src.memory_patterns $cleanCsv
+&amp; $projectPython -X utf8 -m src.joint_machine_patterns $cpuPatterns $memoryPatterns</code></pre>
+        <p class="note">
+          本頁直方圖採用專案現有清理檔；由原始檔重新清理時，小數精度差異會影響貼近分組邊界的極少量觀測筆數（Pearson <code>r</code> 取至小數第六位維持一致）。
+        </p>
+        <p class="links">
+          <a href="https://github.com/Eden1111/OS-Final-Project" target="_blank" rel="noopener">GitHub Repository 與 README ↗</a>
+          <a href="https://github.com/Eden1111/OS-Final-Project/blob/main/PROGRAM_DOCUMENTATION.md" target="_blank" rel="noopener">程式執行與分析方法紀錄 ↗</a>
+          <a href="index.md">Markdown 版報告</a>
+        </p>
+      </section>
+
+      <!-- 11 參考資料與團隊分工 -->
+      <section id="references">
+        <h2>11　參考資料與團隊分工</h2>
+
+        <h3>參考資料</h3>
+        <ol>
+          <li><a href="https://github.com/alibaba/clusterdata/blob/master/cluster-trace-v2017/README2017.md" target="_blank" rel="noopener">Alibaba Cluster Trace 2017 — 官方下載與驗證說明（README2017.md）↗</a></li>
+          <li><a href="https://github.com/alibaba/clusterdata/blob/master/cluster-trace-v2017/trace_201708.md" target="_blank" rel="noopener">Alibaba Cluster Trace 2017 — 資料格式與使用率定義（trace_201708.md）↗</a></li>
+          <li><a href="https://github.com/alibaba/clusterdata/blob/master/cluster-trace-v2017/schema.csv" target="_blank" rel="noopener">Alibaba Cluster Trace 2017 — 官方欄位規格（schema.csv）↗</a></li>
+          <li><a href="https://pandas.pydata.org/docs/" target="_blank" rel="noopener">pandas 官方文件 ↗</a> — 表格清理、分組統計與相關係數計算。</li>
+          <li><a href="https://matplotlib.org/stable/" target="_blank" rel="noopener">Matplotlib 官方文件 ↗</a> — 直方圖、排名圖、散佈圖與時序折線圖繪製。</li>
+        </ol>
+
+        <h3>團隊分工與貢獻（Team Contributions）</h3>
+        <p class="note">請依實際組員名單與分工比例修改下表（可自行增減列數）。</p>
+        <table class="team-table" aria-label="團隊成員分工與貢獻表">
+          <thead>
+            <tr>
+              <th scope="col">成員姓名／學號</th>
+              <th scope="col">主要負責項目</th>
+              <th scope="col">具體貢獻說明</th>
+              <th scope="col">貢獻比例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">[待填：組員 1]</th>
+              <td>研究背景與資料集整理</td>
+              <td>[待填：官方文件研讀、資料來源與 Schema 確認]</td>
+              <td>[待填]%</td>
+            </tr>
+            <tr>
+              <th scope="row">[待填：組員 2]</th>
+              <td>資料讀取、清理與基本統計</td>
+              <td>[待填：資料檢驗、清理規則實作與測試]</td>
+              <td>[待填]%</td>
+            </tr>
+            <tr>
+              <th scope="row">[待填：組員 3]</th>
+              <td>RQ1 CPU 使用率分析</td>
+              <td>[待填：CPU 統計、直方圖與逐台波動分析]</td>
+              <td>[待填]%</td>
+            </tr>
+            <tr>
+              <th scope="row">[待填：組員 4]</th>
+              <td>RQ2 記憶體使用率分析</td>
+              <td>[待填：記憶體統計、直方圖與逐台波動分析]</td>
+              <td>[待填]%</td>
+            </tr>
+            <tr>
+              <th scope="row">[待填：組員 5]</th>
+              <td>RQ3 相關性分析</td>
+              <td>[待填：配對清理、Pearson 相關係數與散佈圖]</td>
+              <td>[待填]%</td>
+            </tr>
+            <tr>
+              <th scope="row">[待填：組員 6]</th>
+              <td>RQ4 機器比較、網頁與簡報整合</td>
+              <td>[待填：四象限分析、網頁報告排版與簡報製作]</td>
+              <td>[待填]%</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <footer class="report-footer">
+        <span>作業系統期末專題｜Alibaba Cluster Trace 2017 CPU 與記憶體使用率分析</span>
+        <span><a href="#overview">回到頁首 ↑</a></span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

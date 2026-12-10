@@ -1,0 +1,5 @@
+group,machines,share_percent,cpu_cutoff_percent,memory_cutoff_percent,paired_machines,cpu_only_machines,memory_only_machines
+low_cpu_low_memory,523,39.9236641221374,27.4,52.630000305,1310,0,0
+high_cpu_low_memory,132,10.076335877862595,27.4,52.630000305,1310,0,0
+low_cpu_high_memory,131,10.0,27.4,52.630000305,1310,0,0
+high_cpu_high_memory,524,40.0,27.4,52.630000305,1310,0,0

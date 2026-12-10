@@ -4,7 +4,7 @@
 
 本文件記錄阿里巴巴叢集追蹤資料專題目前的程式架構、資料處理與統計方法、Python 套件、執行順序和驗證結果。依照第 10 節即可從原始 `server_usage.csv` 重建清理資料、使用率統計及相關性分析。
 
-目前程式涵蓋 Phase 1 的原始資料檢查、Phase 2 的讀取與清理、Phase 3 的 CPU 分析、Phase 4 的記憶體分析、Phase 5 的相關性分析，以及 Phase 6 的逐台 CPU 與記憶體分類和時序比較。`PROJECT_PLAN.md` 定義四個研究問題與預期成果，各項分析的實作進度見第 7 節。
+目前程式涵蓋 Phase 1 的原始資料檢查、Phase 2 的讀取與清理、Phase 3 的 CPU 分析、Phase 4 的記憶體分析、Phase 5 的相關性分析，以及 Phase 6 的逐台分類、時序比較和同台機器的 CPU 與記憶體比較。`PROJECT_PLAN.md` 定義四個研究問題與預期成果，各項分析的實作進度見第 7 節。
 
 ## 2. 專題程式架構
 
@@ -21,6 +21,7 @@
 | `src/cpu_patterns.py` | 以 CPU 中位數和 IQR 分類，選取六台代表機器 | Phase 2 的清理後 CSV 路徑 | 逐台分類 CSV、全局散佈圖、12 小時折線圖 |
 | `src/memory_patterns.py` | 以記憶體中位數和 IQR 分類，選取六台代表機器 | Phase 2 的清理後 CSV 路徑 | 逐台分類 CSV、全局散佈圖、12 小時折線圖 |
 | `src/utilization_patterns.py` | 提供 CPU 與記憶體共用的分類、選樣及繪圖 | 清理後的 CSV 路徑、資源欄位、檔名及圖表標籤 | 該資源的逐台分類 CSV、全局散佈圖、12 小時折線圖 |
+| `src/joint_machine_patterns.py` | 依機器 ID 合併兩項使用率的中位數，比較四種相對使用型態 | Phase 6 已產生的 CPU 與記憶體逐台分類 CSV | 逐台比較 CSV、四組統計 CSV、四象限散佈圖 |
 | `tests/test_check_data.py` | 測試欄數、標題列、必填值等檢查規則 | 程式內的小型 CSV 樣本 | `unittest` 的 6 項測試結果 |
 | `tests/test_data_cleaning.py` | 測試讀取、清理、統計和輸出行為 | 程式內的樣本及測試用暫存目錄 | `unittest` 的 4 項測試結果及測試用暫存 CSV |
 | `tests/test_cpu_analysis.py` | 測試 CPU 統計、機器排序、波動、無效輸入及輸出 | 程式內的小型清理後 CSV 樣本 | `unittest` 的 5 項測試結果及測試用暫存 CSV、PNG |
@@ -52,6 +53,8 @@ flowchart TD
 CPU 和記憶體分析各自使用 Phase 2 的 `data/processed/server_usage_clean.csv`，可以獨立執行。兩個入口共用 `src/utilization_analysis.py`，再呼叫清理模組的 `summarize_utilization()` 計算指定欄位。Phase 2 預設計算 CPU 與記憶體兩欄。
 
 相關性分析使用同一份清理後 CSV，可獨立執行。
+
+RQ4 的雙資源比較在 `src.cpu_patterns` 和 `src.memory_patterns` 產生逐台分類表後執行，詳細指令見第 10 節。
 
 ## 4. 各程式詳細說明
 
@@ -214,12 +217,19 @@ CPU 和記憶體分析各自使用 Phase 2 的 `data/processed/server_usage_clea
 - **套件與輸出**　`pathlib` 處理路徑。共用模組以 `argparse` 解析參數、`tempfile` 暫存輸出、`pandas` 計算分布和選樣、`matplotlib` 繪圖及設定繁體中文字型。分類 CSV 與兩張 PNG 的名稱、座標及單位見第 8 節。
 - **已確認結果**　中位數分界為 52.63%，IQR 分界約為 10.3287 百分點。長期繁忙 521 台（代表機器 5、669），多數閒置 461 台（421、208），高度波動 328 台（277、334）。984 台（75.1%）落在 IQR 6–12 百分點且記憶體中位數 30%–65% 的區域，右側有 194 台的中位數低於 52.63%。
 
+### 4.15 `src/joint_machine_patterns.py`
+
+- **輸入與檢查**　讀取 `cpu_machine_patterns.csv` 和 `memory_machine_patterns.csv` 的機器 ID、P50 和有效觀測筆數。每份檔案的機器 ID 必須唯一且有值，中位數必須介於 0% 到 100%，有效觀測至少一筆。
+- **方法**　依 `machine_id` 一對一合併，只納入兩份表都有的機器。對兩欄各取全體配對機器中位數，作為該資源的分界。等於或高於分界劃為相對較高，再統計四種組合的機器數、占比，並記錄只出現在一份表的機器數。各台的中位數使用各資源的有效觀測，CPU 與記憶體有效筆數可以不同。
+- **套件與輸出**　`pandas` 讀寫表格、合併與計算統計，`matplotlib` 繪製散佈圖，`argparse` 解析兩個輸入路徑，`pathlib` 處理路徑，`tempfile` 暫存輸出。輸出路徑與座標單位見第 8 節。
+- **本次結果**　1,310 台機器可配對。CPU 分界為 27.40%，記憶體為 52.63%。兩者相對較高 524 台、兩者相對較低 523 台、CPU 較高且記憶體較低 132 台、CPU 較低且記憶體較高 131 台。
+
 ## 5. 使用的 Python 套件
 
 | 套件名稱 | 用途 | 使用在哪些程式 | 是否為必要套件 |
 | --- | --- | --- | --- |
-| `pandas` | 讀寫表格、處理空值、分組、計算統計與分類 | `src/data_loader.py`、`src/data_cleaning.py`、`src/utilization_analysis.py`、`src/machine_variation.py`、`src/correlation_analysis.py`、`src/utilization_patterns.py` | 是，Phase 2–6 所需的第三方依賴 |
-| `matplotlib` | 繪製直方圖、排名比較圖、散佈圖和折線圖，輸出 PNG | `src/utilization_analysis.py`、`src/correlation_analysis.py`、`src/utilization_patterns.py` | 是，Phase 3–6 所需的第三方依賴 |
+| `pandas` | 讀寫表格、處理空值、分組、計算統計與分類 | `src/data_loader.py`、`src/data_cleaning.py`、`src/utilization_analysis.py`、`src/machine_variation.py`、`src/correlation_analysis.py`、`src/utilization_patterns.py`、`src/joint_machine_patterns.py` | 是，Phase 2–6 所需的第三方依賴 |
+| `matplotlib` | 繪製直方圖、排名比較圖、散佈圖和折線圖，輸出 PNG | `src/utilization_analysis.py`、`src/correlation_analysis.py`、`src/utilization_patterns.py`、`src/joint_machine_patterns.py` | 是，Phase 3–6 所需的第三方依賴 |
 | `argparse` | 解析命令列參數 | `src/check_data.py`、`src/data_cleaning.py`、`src/utilization_analysis.py`、`src/correlation_analysis.py` | 是，Python 內建 |
 | `csv` | 解析 CSV，提供 CSV 格式錯誤類型 | `src/check_data.py`、`src/data_loader.py`、`src/data_cleaning.py`、`tests/test_cpu_analysis.py`、`tests/test_memory_analysis.py`、`tests/test_correlation_analysis.py` | 是，Python 內建 |
 | `collections` | 使用 `Counter` 累計欄數分布 | `src/check_data.py` | 是，Python 內建 |
@@ -246,10 +256,11 @@ CPU 和記憶體分析各自使用 Phase 2 的 `data/processed/server_usage_clea
 | 最小值與最大值 | 描述本檔觀察到的使用率上下界 | `cpu_util_percent`、`mem_util_percent`，分開計算 | RQ1、RQ2 | CPU 約 0.50% 至 89.72%，記憶體約 2.30% 至 95.42% | 各界只代表觀察到的極端值，無法判斷大部分資料落在哪裡 |
 | CPU 直方圖 | 觀察 CPU 使用率最常落在哪些區間 | `cpu_util_percent` | RQ1 | 橫軸為 CPU 使用率（%），縱軸為觀測筆數。20% 至未滿 25% 的區間最多，有 31,751 筆。約 73.30% 的觀測介於 15% 至未滿 40% | 每組寬 5 個百分點。改變組寬會影響分布的呈現 |
 | 依機器分組求平均與排名比較 | 比較各機器在追蹤期間的平均 CPU 使用率 | `machine_id`、`cpu_util_percent` | RQ1，提供後續 RQ4 的 CPU 資料 | 1,310 台機器的平均 CPU 使用率介於 0.68% 與 47.27%。圖上每點是一台機器，可按排名從統計表查機器 ID 和有效觀測筆數 | 平均值會掩蓋使用率尖峰，且各機器的有效觀測筆數可能不同 |
-| 記憶體直方圖 | 觀察記憶體使用率最常落在哪些區間 | `mem_util_percent` | RQ2 | 每組寬 5 個百分點。50% 至未滿 55% 的區間最多，共 32,653 筆 | 改變組寬會影響分布的呈現 |
+| 記憶體直方圖 | 觀察記憶體使用率最常落在哪些區間 | `mem_util_percent` | RQ2 | 每組寬 5 個百分點。以目前清理檔重算，50% 至未滿 55% 的區間最多，共 32,646 筆 | 改變組寬會影響分布的呈現 |
 | 依機器分組求平均與排名比較 | 比較各機器在追蹤期間的平均記憶體使用率 | `machine_id`、`mem_util_percent` | RQ2，提供後續 RQ4 的記憶體資料 | 1,310 台機器的平均使用率介於 4.44% 和 84.46%。圖上的每個點是一台機器，可用排名查表 | 平均值會掩蓋使用率尖峰，且各機器的有效觀測筆數可能不同 |
 | Pearson 相關係數 | 衡量兩種使用率的線性關聯 | 同列的 `cpu_util_percent` 和 `mem_util_percent` | RQ3 | `r = 0.778209`，表示 CPU 使用率較高的觀測，記憶體使用率也傾向較高 | 整體係數混合了機器內和機器間的差異。同一台機器有多次觀測，因果推論需要額外研究設計 |
 | CPU 與記憶體散佈圖 | 看出兩種使用率如何一起變動 | 同列的 `cpu_util_percent` 和 `mem_util_percent` | RQ3 | 每個點是一筆配對。橫軸是 CPU，縱軸是記憶體，兩軸均為百分比 | 密集區仍有點重疊，圖形用來觀察趨勢 |
+| 雙資源逐台四象限比較 | 找出兩種使用率同時偏高、同時偏低或一高一低的機器 | 兩份分類表的 `machine_id` 與兩種使用率 P50 | RQ4 | 每個點是一台機器，各資源以全體配對機器的 P50 中位數分組 | 分界反映本次觀測中的相對水準。瓶頸判定需要工作負載、容量與效能指標 |
 
 ## 7. 研究問題與程式對應
 
@@ -258,11 +269,15 @@ CPU 和記憶體分析各自使用 Phase 2 的 `data/processed/server_usage_clea
 | RQ1　叢集的 CPU 使用率呈現什麼分布？ | `src/cpu_analysis.py`、`src/utilization_analysis.py`、`src/data_cleaning.py` | 描述統計、整體與逐台百分位數、CPU 直方圖、各機器平均使用率比較 | CPU 統計表、直方圖及各機器平均 CPU 表與圖，路徑見第 8 節 |
 | RQ2　叢集的記憶體使用率呈現什麼分布？ | `src/memory_analysis.py`、`src/utilization_analysis.py`、`src/machine_variation.py` | 描述統計、整體與逐台百分位數、逐台波動、記憶體直方圖與平均值比較 | 記憶體統計表、逐台統計表、直方圖及平均值比較圖，路徑見第 8 節 |
 | RQ3　CPU 使用率與記憶體使用率是否具有相關性？ | `src/correlation_analysis.py` | 同列配對、Pearson 相關係數、散佈圖 | `cpu_memory_correlation.csv`、`cpu_memory_scatter.png` |
-| RQ4　不同機器之間是否存在資源使用不均衡？ | `src/cpu_analysis.py`、`src/memory_analysis.py`、`src/cpu_patterns.py`、`src/memory_patterns.py`、`src/utilization_patterns.py` | 各資源獨立依單機使用率中位數及 IQR 分類，對比代表機器的 12 小時變化 | 各資源的逐台統計表、分類表、全局散佈圖及代表機器折線圖 |
+| RQ4　不同機器之間是否存在資源使用不均衡？ | `src/cpu_patterns.py`、`src/memory_patterns.py`、`src/utilization_patterns.py`、`src/joint_machine_patterns.py` | 各資源以單機中位數及 IQR 分類並查看代表機器的 12 小時變化。依機器 ID 合併中位數，比較兩種使用率的四種組合 | 各資源的逐台分類表、散佈圖、代表機器折線圖，以及雙資源逐台表、四組統計表和四象限散佈圖 |
 
 ## 8. 圖表與輸出檔案清單
 
 以下列出 Phase 2–6 的輸出。實際驗證狀態列於第 11 節。
+
+Phase 7 將現有分析結果整理為 `docs/index.html`，搭配 `docs/report.css` 和 `docs/index.md`。
+
+Phase 8 的網頁報告使用純色配色與 11 節章節導覽，並將報告引用的 10 張圖表與 9 份 CSV 同步放置於 `docs/figures/` 與 `docs/tables/`，使 `docs/` 可獨立部署於 GitHub Pages（`/docs` 資料夾）。正文、表格、圖說與預留的討論、學習心得、團隊分工框架可直接在 `docs/index.html` 編輯，排版集中在 `docs/report.css`。
 
 | 檔案名稱 | 內容 | 對應研究問題 | 產生程式 |
 | --- | --- | --- | --- |
@@ -283,6 +298,9 @@ CPU 和記憶體分析各自使用 Phase 2 的 `data/processed/server_usage_clea
 | `outputs/tables/memory_machine_patterns.csv` | 逐台記憶體分類、四分位數、IQR、12 小時資料完整性與代表機器 | RQ4 | `src/memory_patterns.py` |
 | `outputs/figures/memory_median_iqr_scatter.png` | 全局散佈圖。橫軸為單機記憶體 IQR（百分點），縱軸為單機記憶體使用率中位數（%） | RQ4 | `src/memory_patterns.py` |
 | `outputs/figures/memory_representative_12h.png` | 六台代表機器的折線。橫軸為經過時間（小時），縱軸為記憶體使用率（%） | RQ4 | `src/memory_patterns.py` |
+| `outputs/tables/cpu_memory_machine_patterns.csv` | 逐台 CPU、記憶體使用率中位數、有效觀測筆數及四象限分組 | RQ4 | `src/joint_machine_patterns.py` |
+| `outputs/tables/cpu_memory_machine_groups.csv` | 四組機器數、占比、兩項分界與機器配對數 | RQ4 | `src/joint_machine_patterns.py` |
+| `outputs/figures/cpu_memory_machine_quadrants.png` | 每點一台機器。橫軸為 CPU 中位數，縱軸為記憶體中位數，單位均為 % | RQ4 | `src/joint_machine_patterns.py` |
 | `outputs/tables/cpu_memory_correlation.csv` | Pearson 相關係數、完整配對筆數與缺值排除筆數 | RQ3 | `src/correlation_analysis.py` |
 | `outputs/figures/cpu_memory_scatter.png` | CPU 使用率（橫軸，%）和記憶體使用率（縱軸，%）的散佈圖 | RQ3 | `src/correlation_analysis.py` |
 
@@ -367,6 +385,14 @@ CPU 與記憶體使用率以百分比記錄，樣本標準差以百分點解讀�
 
    兩種資源分別產生分類表、全局散佈圖和六台代表機器的 12 小時折線圖。
 
+9. **執行同台機器的雙資源比較。**
+
+   ```powershell
+   .\.venv\Scripts\python.exe -X utf8 -m src.joint_machine_patterns '.\outputs\tables\cpu_machine_patterns.csv' '.\outputs\tables\memory_machine_patterns.csv'
+   ```
+
+   以第 8 步的兩份逐台分類表為輸入，產生兩份 CSV 和一張四象限散佈圖。
+
 ## 11. 執行紀錄
 
 以下列出已實際執行的紀錄。
@@ -387,11 +413,14 @@ CPU 與記憶體使用率以百分比記錄，樣本標準差以百分點解讀�
 | 2026-12-04 | `src.cpu_analysis` 與完整測試套件 | 新增逐台 CPU 波動統計 | 成功（結束碼 `0`） | 以第 4.6 節指令在暫存專案目錄讀取現有清理檔，兩次產生的逐台 CSV 內容一致。獨立核對 37,990 個新增值及排名，發布 1,310 列、39 欄的逐台 CSV。`unittest discover -s tests -v` 共 22 項全部通過，`pip check` 通過 |
 | 2026-12-04 | `src.cpu_patterns` 與完整測試套件 | 逐台 CPU 分類及六台代表機器的 12 小時比較 | 成功（結束碼 `0`） | 以第 4.13 節指令產生 CSV 和兩張 PNG。獨立重算 1,310 台機器的散佈座標、分類與選樣，核對六台機器的 864 筆觀測。三個輸出重跑後 SHA-256 一致，兩張 PNG 已檢視。22 項測試及 `pip check` 均通過 |
 | 2026-12-04 | `src.memory_analysis`、`src.memory_patterns`、`src.cpu_patterns` 與完整測試套件 | 記憶體百分位數、波動、分類與 12 小時比較，核對 CPU 分類輸出 | 成功（結束碼 `0`） | 在暫存目錄以第 4.8、4.13、4.14 節指令讀取目前清理檔。獨立核對整體及 1,310 台機器的統計、分類、選樣與 864 筆折線觀測。發布三份記憶體 CSV 和兩張 PNG，重跑內容相同，兩張圖已檢視。CPU 分類的三個輸出與既有檔案逐位元組相同。22 項測試及 `pip check` 通過 |
+| 2026-12-10 | `src.joint_machine_patterns` | 比較同一台機器的 CPU 與記憶體使用率中位數 | 成功（結束碼 `0`） | 依第 10 節指令配對 1,310 台，產生兩份 CSV 和一張 PNG。從清理後 CSV 獨立重算逐台中位數、分組及占比，結果一致。已檢視圖表並核對報告連結，本次未執行單元測試套件。 |
+| 2026-12-10 | Phase 7 結果報告 | 核對 RQ1–RQ4 的統計、圖表與報告連結 | 通過 | 22 項單元測試通過。依現有清理檔重建兩張直方圖，核對有效筆數、最高區間筆數、Pearson 係數、四象限台數及報告的本機資產路徑 |
+| 2026-12-10 | Phase 8 網頁報告 | 核對純色樣式、章節導覽與圖表 | 通過 | 檢查 8 個章節、10 張圖的連結及報告數字。在瀏覽器預覽桌面和手機寬度 |
+| 2026-12-10 | Phase 8 網頁報告（路徑與章節框架更新） | 確認 `docs/figures/`、`docs/tables/` 與 `docs/index.html`、`docs/index.md` 全部本機相對路徑與資產完整 | 通過 | 10 張 PNG 與 9 份 CSV 已同步至 `docs/`，全面移除 `../outputs/` 依賴並補上資料規格表、10 張圖表編號卡、討論、學習心得、團隊分工與頁尾框架 |
 
 ## 12. 尚未完成的項目
 
-- **RQ4**　CPU 與記憶體兩種資源的綜合使用型態比較尚未實作。
-- **後續驗證與成果**　後續階段的分析測試、最終報告及簡報尚未完成。
+- **交付成果**　Phase 8 的簡報待完成。
 
 ## 13. 程式修改紀錄
 
@@ -408,3 +437,7 @@ CPU 與記憶體使用率以百分比記錄，樣本標準差以百分點解讀�
 | 逐台 CPU 波動（2026-12-04） | 新增 `src/machine_variation.py`，修改 `src/cpu_analysis.py`、`src/utilization_analysis.py`、`tests/test_cpu_analysis.py` | 在逐台 CPU 表新增分布離散度、5 分鐘變動、覆蓋情形和排名。更新 `README.md` 與 `說明.md` 的輸出說明。套件與圖表變更皆為無，已核對 `requirements.txt` | 以分布與時間順序兩種方式衡量各台機器的 CPU 使用率波動，支援 RQ1 與 RQ4 |
 | 逐台 CPU 分類（2026-12-04） | 新增 `src/cpu_patterns.py` | 新增一份分類 CSV 和兩張 PNG，圖表的路徑、座標及單位見第 8 節。更新 `README.md` 與 `說明.md`，已核對 `requirements.txt`，無新增 Python 套件 | 比較 RQ4 的 CPU 使用型態和代表機器的時序變動 |
 | 記憶體統計與分類（2026-12-04） | 修改 `src/memory_analysis.py`、`src/cpu_patterns.py`、`tests/test_memory_analysis.py`，新增 `src/memory_patterns.py`、`src/utilization_patterns.py` | 更新記憶體百分位及逐台波動，提供兩資源共用的分類流程，新增記憶體分類表及兩張 PNG。圖表路徑、座標及單位見第 8 節。更新 `README.md`、`說明.md`，已核對 `requirements.txt`，無新增套件 | 補充 RQ2 的分布及波動分析，完成 RQ4 的記憶體使用型態與代表機器時序比較 |
+| 雙資源逐台比較（2026-12-10） | 新增 `src/joint_machine_patterns.py` | 新增四象限比較與三份分析輸出，更新 `README.md`、`說明.md` 和 `docs/index.md`。核對 `requirements.txt`，沿用既有套件 | 補上 RQ4 的 CPU 與記憶體合併比較 |
+| Phase 7（2026-12-10） | `docs/index.html`、`docs/report.css` | 新增瀏覽器版結果報告，同步整理 Markdown 報告及連結。依現有清理檔更新兩張使用率直方圖 | 讓 RQ1–RQ4 的數據、圖說、結論和重現指令可在同一份報告查閱 |
+| Phase 8（2026-12-10） | `docs/index.html`、`docs/report.css` | 改用純色與單欄正文，分行整理 HTML，補上研究背景和未來工作 | 讓網頁易讀，並方便手動修改文字 |
+| Phase 8 路徑與框架補強（2026-12-10） | `docs/index.html`、`docs/report.css`、`docs/index.md`、`README.md`、`PROGRAM_DOCUMENTATION.md`，並同步複製資產至 `docs/figures/` 與 `docs/tables/` | 修正為 `/docs` 自包含相對路徑與 GitHub 連結；補齊資料規格與清理表、10 張圖表呈現、討論、學習心得、重現步驟、參考文獻、團隊分工與頁尾框架 | 支援 GitHub Pages `/docs` 部署不破圖，並補齊期末報告必備架構供組員自行填寫 |
