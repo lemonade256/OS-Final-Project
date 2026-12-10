@@ -277,7 +277,7 @@ RQ4 的雙資源比較在 `src.cpu_patterns` 和 `src.memory_patterns` 產生逐
 
 Phase 7 將現有分析結果整理為 `docs/index.html`，搭配 `docs/report.css` 和 `docs/index.md`。
 
-Phase 8 的網頁報告使用純色配色與 11 節章節導覽，並將報告引用的 10 張圖表與 9 份 CSV 同步放置於 `docs/figures/` 與 `docs/tables/`，使 `docs/` 可獨立部署於 GitHub Pages（`/docs` 資料夾）。正文、表格、圖說與預留的討論、學習心得、團隊分工框架可直接在 `docs/index.html` 編輯，排版集中在 `docs/report.css`。
+Phase 8 的網頁報告提供中文版（`docs/index.html`）與英文版（`docs/en.html`），共用純色配色（`docs/report.css`）、11 節章節導覽與中英文雙向切換按鈕，並將報告引用的 10 張圖表與 9 份 CSV 同步放置於 `docs/figures/` 與 `docs/tables/`，使 `docs/` 可獨立部署於 GitHub Pages（`/docs` 資料夾）。
 
 | 檔案名稱 | 內容 | 對應研究問題 | 產生程式 |
 | --- | --- | --- | --- |
@@ -417,6 +417,7 @@ CPU 與記憶體使用率以百分比記錄，樣本標準差以百分點解讀�
 | 2026-12-10 | Phase 7 結果報告 | 核對 RQ1–RQ4 的統計、圖表與報告連結 | 通過 | 22 項單元測試通過。依現有清理檔重建兩張直方圖，核對有效筆數、最高區間筆數、Pearson 係數、四象限台數及報告的本機資產路徑 |
 | 2026-12-10 | Phase 8 網頁報告 | 核對純色樣式、章節導覽與圖表 | 通過 | 檢查 8 個章節、10 張圖的連結及報告數字。在瀏覽器預覽桌面和手機寬度 |
 | 2026-12-10 | Phase 8 網頁報告（路徑與章節框架更新） | 確認 `docs/figures/`、`docs/tables/` 與 `docs/index.html`、`docs/index.md` 全部本機相對路徑與資產完整 | 通過 | 10 張 PNG 與 9 份 CSV 已同步至 `docs/`，全面移除 `../outputs/` 依賴並補上資料規格表、10 張圖表編號卡、討論、學習心得、團隊分工與頁尾框架 |
+| 2026-12-10 | Phase 8 中英文雙語網頁報告 | 驗證 `docs/index.html` 與 `docs/en.html` 全部本機連結、章節錨點與殘留字樣 | 通過 | 兩頁各 42 筆本機引用、全部章節錨點皆存在，缺失檔案 0、缺失錨點 0、無 `../`／`%%`／待填殘留 |
 
 ## 12. 尚未完成的項目
 
@@ -441,3 +442,4 @@ CPU 與記憶體使用率以百分比記錄，樣本標準差以百分點解讀�
 | Phase 7（2026-12-10） | `docs/index.html`、`docs/report.css` | 新增瀏覽器版結果報告，同步整理 Markdown 報告及連結。依現有清理檔更新兩張使用率直方圖 | 讓 RQ1–RQ4 的數據、圖說、結論和重現指令可在同一份報告查閱 |
 | Phase 8（2026-12-10） | `docs/index.html`、`docs/report.css` | 改用純色與單欄正文，分行整理 HTML，補上研究背景和未來工作 | 讓網頁易讀，並方便手動修改文字 |
 | Phase 8 路徑與框架補強（2026-12-10） | `docs/index.html`、`docs/report.css`、`docs/index.md`、`README.md`、`PROGRAM_DOCUMENTATION.md`，並同步複製資產至 `docs/figures/` 與 `docs/tables/` | 修正為 `/docs` 自包含相對路徑與 GitHub 連結；補齊資料規格與清理表、10 張圖表呈現、討論、學習心得、重現步驟、參考文獻、團隊分工與頁尾框架 | 支援 GitHub Pages `/docs` 部署不破圖，並補齊期末報告必備架構供組員自行填寫 |
+| Phase 8 內容完稿與英文版網頁（2026-12-10） | 新增 `docs/en.html`，修改 `docs/index.html`、`docs/report.css`、`README.md`、`PROGRAM_DOCUMENTATION.md` | 補完第 07 節討論、第 08 節六位組員心得、修正第 11 節分工與 RQ 編號、清除多餘註解與錯誤字樣、補上第 10 組標示，並新增完整英文版與中英文雙向切換鈕 | 完整定稿中英文雙語網頁報告並支援中英文自由切換 |

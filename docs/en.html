@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Operating Systems final project report analyzing cluster CPU and memory utilization distributions, correlation, and per-machine differences using Alibaba Cluster Trace 2017.">
+  <title>CPU and Memory Utilization Analysis | OS Final Project (Group 10)</title>
+  <link rel="stylesheet" href="report.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23174a76'/%3E%3Cpath d='M16 42h8V28h-8zm12 0h8V18h-8zm12 0h8V24h-8z' fill='%23ffffff'/%3E%3C/svg%3E">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to report content</a>
+
+  <div class="layout">
+    <aside class="sidebar" id="contents">
+      <p class="site-title">OS Final Project | Group 10</p>
+      <p class="site-subtitle">Alibaba Cluster Trace 2017</p>
+      <div class="lang-switch" role="group" aria-label="Language switcher">
+        <a href="index.html" lang="zh-Hant" hreflang="zh-Hant">中文</a>
+        <span class="lang-current" aria-current="page">English</span>
+      </div>
+      <nav aria-label="Report sections">
+        <a href="#questions">01 Background &amp; RQs</a>
+        <a href="#dataset">02 Dataset &amp; Cleaning</a>
+        <a href="#method">03 Methodology</a>
+        <a href="#distribution">04 Utilization (RQ1 &amp; RQ2)</a>
+        <a href="#correlation">05 Correlation (RQ3)</a>
+        <a href="#machines">06 Machines &amp; Patterns (RQ4)</a>
+        <a href="#discussion">07 Discussion &amp; OS Concepts</a>
+        <a href="#learning">08 What We Learned</a>
+        <a href="#conclusion">09 Conclusion &amp; Future Work</a>
+        <a href="#reproduce">10 Reproducibility</a>
+        <a href="#references">11 References &amp; Team</a>
+      </nav>
+      <p class="sidebar-repo">
+        <a href="https://github.com/Eden1111/OS-Final-Project" target="_blank" rel="noopener">GitHub Repository &amp; Code ↗</a>
+      </p>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <header class="report-title" id="overview">
+        <div class="title-top">
+          <p class="eyebrow">Operating Systems Final Project | Group 10</p>
+          <div class="lang-switch lang-switch-inline" role="group" aria-label="Language switcher">
+            <a href="index.html" lang="zh-Hant" hreflang="zh-Hant">中文</a>
+            <span class="lang-current" aria-current="page">English</span>
+          </div>
+        </div>
+        <h1><span>CPU and Memory</span> <span>Utilization Analysis</span></h1>
+        <p class="subtitle">Analyzing cluster-wide resource distributions, linear correlation, and per-machine usage differences in Alibaba Cluster Trace 2017.</p>
+        <ul class="meta-list" aria-label="Project metadata">
+          <li><strong>Dataset</strong>: Alibaba Cluster Trace 2017 (<code>server_usage.csv</code>)</li>
+          <li><strong>Tools</strong>: Python 3.11 · pandas · matplotlib</li>
+          <li><strong>Repository</strong>: <a href="https://github.com/Eden1111/OS-Final-Project" target="_blank" rel="noopener">Eden1111/OS-Final-Project</a></li>
+        </ul>
+
+        <div class="kpi-grid" aria-label="Key summary statistics">
+          <div class="kpi-card">
+            <strong>187,963</strong>
+            <span>Server observations (1,310 machines)</span>
+          </div>
+          <div class="kpi-card">
+            <strong>26.26%</strong>
+            <span>Median CPU utilization (mean 26.47%)</span>
+          </div>
+          <div class="kpi-card">
+            <strong>51.24%</strong>
+            <span>Median memory utilization (mean 48.95%)</span>
+          </div>
+          <div class="kpi-card">
+            <strong>r = 0.7782</strong>
+            <span>CPU–memory Pearson correlation</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 01 Background & Research Questions -->
+      <section id="questions">
+        <h2>01 Background and Research Questions</h2>
+        <p>
+          A core responsibility of an operating system is managing hardware resources such as CPU and memory.
+          In a multi-server cluster where workloads are distributed across many machines, resource usage can be
+          underutilized, heavily loaded, or highly volatile. Using a real public cluster trace, this project examines
+          both cluster-wide behavior and per-machine differences to answer four research questions:
+        </p>
+        <div class="card-grid">
+          <article class="info-card">
+            <span class="card-tag">RQ1</span>
+            <h3>CPU Utilization Distribution</h3>
+            <p>How is cluster CPU utilization distributed in terms of mean, median, percentiles, and per-machine averages?</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">RQ2</span>
+            <h3>Memory Utilization Distribution</h3>
+            <p>How is cluster memory utilization distributed, and how do its typical levels and spread compare with CPU?</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">RQ3</span>
+            <h3>CPU–Memory Correlation</h3>
+            <p>Do CPU utilization and memory utilization exhibit a clear linear correlation within paired observations?</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">RQ4</span>
+            <h3>Per-Machine Resource Imbalance</h3>
+            <p>How much do individual machines differ in utilization level and volatility, and do high-CPU/low-memory or low-CPU/high-memory machines exist?</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 02 Dataset & Cleaning -->
+      <section id="dataset">
+        <h2>02 Dataset and Data Cleaning</h2>
+        <p>
+          This study uses the public <strong>Alibaba Cluster Trace 2017 (ClusterData201708)</strong> dataset,
+          focusing on server-level utilization records in <code>server_usage.csv</code>.
+          The raw file contains <strong>187,963 records</strong> across <strong>1,310 machines</strong>, with 8 columns and no header row.
+          Timestamps are measured in seconds relative to the trace start, spanning <strong>39,600 s to 82,500 s</strong>
+          (approximately <strong>12 hours</strong>), covering <strong>144 distinct sampling points</strong> at 300-second (5-minute) intervals.
+        </p>
+
+        <h3>Schema and Selected Fields</h3>
+        <table aria-label="Four selected fields used in analysis">
+          <thead>
+            <tr>
+              <th scope="col">Field Name</th>
+              <th scope="col">Data Type</th>
+              <th scope="col">Unit</th>
+              <th scope="col">Role in Analysis</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>timestamp</code></th>
+              <td>Integer (Int64)</td>
+              <td>seconds</td>
+              <td>Relative timestamp used for ordering, 5-minute changes, and 12-hour time series.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>machine_id</code></th>
+              <td>Integer (Int64)</td>
+              <td>ID</td>
+              <td>Server identifier used for per-machine aggregation, classification, and pairing.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>cpu_util_percent</code></th>
+              <td>Float (Float64)</td>
+              <td>% (0–100)</td>
+              <td>CPU utilization percentage of the machine at that timestamp.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>mem_util_percent</code></th>
+              <td>Float (Float64)</td>
+              <td>% (0–100)</td>
+              <td>Normalized memory utilization percentage of the machine at that timestamp.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Cleaning Rules and Summary</h3>
+        <p>
+          The cleaning script verifies that every raw CSV row has exactly 8 columns, selects the first 4 columns,
+          validates integer keys, and enforces valid percentage bounds from 0% to 100% (inclusive).
+          Rows with invalid keys or missing both utilization values are removed. If only one utilization metric is missing,
+          the record is kept so the other valid metric remains usable, and exact 4-column duplicates are removed.
+        </p>
+        <table aria-label="Record counts before and after data cleaning">
+          <thead>
+            <tr>
+              <th scope="col">Check Item</th>
+              <th scope="col">Count</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Total records before cleaning</th>
+              <td>187,963</td>
+            </tr>
+            <tr>
+              <th scope="row">Records removed (invalid keys or exact duplicates)</th>
+              <td>0</td>
+            </tr>
+            <tr>
+              <th scope="row">Total records after cleaning</th>
+              <td>187,963</td>
+            </tr>
+            <tr>
+              <th scope="row">Valid CPU observations (1 missing: machine 618 at 49,200 s)</th>
+              <td>187,962</td>
+            </tr>
+            <tr>
+              <th scope="row">Valid memory observations</th>
+              <td>187,963</td>
+            </tr>
+            <tr>
+              <th scope="row">Complete pairs (both CPU and memory valid)</th>
+              <td>187,962</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="callout">
+          <strong>Scope and Interpretation Note:</strong>
+          Normalized memory utilization percentages cannot be converted directly into physical GB capacities.
+          All findings apply strictly to the 1,310 machines recorded in this 12-hour trace window and should not be generalized without evidence to all large-scale clusters.
+        </div>
+
+        <p class="links">
+          <a href="tables/cleaning_summary.csv">Cleaning Summary CSV</a>
+          <a href="tables/basic_utilization_stats.csv">Basic Stats CSV</a>
+          <a href="https://github.com/alibaba/clusterdata/blob/master/cluster-trace-v2017/schema.csv" target="_blank" rel="noopener">Official Schema (schema.csv) ↗</a>
+        </p>
+      </section>
+
+      <!-- 03 Methodology -->
+      <section id="method">
+        <h2>03 Methodology</h2>
+        <p>
+          Our workflow is implemented as modular Python scripts covering format validation, cleaning, statistical summaries,
+          and visualization, backed by reproducible outputs and 22 unit tests across Phases 1–5.
+        </p>
+        <ol class="pipeline" aria-label="Analysis pipeline steps">
+          <li>
+            <strong>1. Validation</strong>
+            <span>Check 8-column structure, headerless layout, and mandatory fields (<code>src/check_data.py</code>)</span>
+          </li>
+          <li>
+            <strong>2. Cleaning</strong>
+            <span>Validate types and 0–100% bounds, check duplicates, and preserve partial records (<code>src/data_cleaning.py</code>)</span>
+          </li>
+          <li>
+            <strong>3. Distributions</strong>
+            <span>Compute summary stats, percentiles, 5%-bin histograms, and per-machine rankings (RQ1 &amp; RQ2)</span>
+          </li>
+          <li>
+            <strong>4. Correlation</strong>
+            <span>Pair same-row valid CPU and memory readings to compute Pearson <em>r</em> and scatter plots (RQ3)</span>
+          </li>
+          <li>
+            <strong>5. Machine Patterns</strong>
+            <span>Classify machines by median and IQR, select representative 12h time series, and compare four quadrants (RQ4)</span>
+          </li>
+        </ol>
+      </section>
+
+      <!-- 04 RQ1 & RQ2 -->
+      <section id="distribution">
+        <h2>04 RQ1 &amp; RQ2: Utilization Distributions</h2>
+        <p>
+          Cluster-wide distributions weight each valid observation equally. Median CPU utilization is <strong>26.26%</strong>,
+          while median memory utilization is <strong>51.24%</strong>—a gap of <strong>24.98 percentage points</strong>.
+          P25 to P75 spans the middle half of observations, and P95 indicates the level below which roughly 95% of observations fall.
+        </p>
+        <p class="note">Note: Embedded PNG charts retain their original Traditional Chinese axis labels from the analysis scripts; full English titles, captions, and tables are provided below.</p>
+
+        <table aria-label="Descriptive statistics for CPU and memory utilization">
+          <thead>
+            <tr>
+              <th scope="col">Statistic</th>
+              <th scope="col">CPU</th>
+              <th scope="col">Memory</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Valid observations</th>
+              <td>187,962</td>
+              <td>187,963</td>
+            </tr>
+            <tr>
+              <th scope="row">Mean</th>
+              <td>26.47%</td>
+              <td>48.95%</td>
+            </tr>
+            <tr>
+              <th scope="row">Median (P50)</th>
+              <td>26.26%</td>
+              <td>51.24%</td>
+            </tr>
+            <tr>
+              <th scope="row">Interquartile range (P25–P75)</th>
+              <td>18.78%–34.20%</td>
+              <td>39.96%–58.38%</td>
+            </tr>
+            <tr>
+              <th scope="row">P95 / P99</th>
+              <td>43.86% / 50.36%</td>
+              <td>67.44% / 73.92%</td>
+            </tr>
+            <tr>
+              <th scope="row">Sample std. deviation</th>
+              <td>10.66 pp</td>
+              <td>13.19 pp</td>
+            </tr>
+            <tr>
+              <th scope="row">Min–Max</th>
+              <td>0.50%–89.72%</td>
+              <td>2.30%–95.42%</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <figure class="figure-card" id="fig-01">
+          <div class="figure-meta">
+            <span>FIGURE 01 / 10</span>
+            <span>RQ1 · CPU Distribution</span>
+          </div>
+          <h3>How is overall CPU utilization distributed?</h3>
+          <a href="figures/cpu_utilization_histogram.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_utilization_histogram.png"
+                 width="1620" height="828" loading="lazy"
+                 alt="Histogram of CPU utilization percentages in 5-percentage-point bins, peaking at 20% to under 25%.">
+          </a>
+          <figcaption>
+            Grouped in 5-percentage-point bins, the modal bin is 20% to under 25% (31,750 observations), showing typical CPU usage near one quarter of capacity.
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_utilization_histogram.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-02">
+          <div class="figure-meta">
+            <span>FIGURE 02 / 10</span>
+            <span>RQ1 · Per-Machine CPU Ranking</span>
+          </div>
+          <h3>How widely does mean CPU utilization vary across machines?</h3>
+          <a href="figures/machine_mean_cpu_utilization.png" target="_blank" rel="noopener">
+            <img src="figures/machine_mean_cpu_utilization.png"
+                 width="1620" height="828" loading="lazy"
+                 alt="Ranked scatter plot of mean CPU utilization across 1,310 machines from highest to lowest.">
+          </a>
+          <figcaption>
+            Mean CPU utilization across the 1,310 machines spans from 0.68% to 47.27%, revealing substantial cross-machine spread.
+            Averages smooth out short-term spikes; volatility patterns are examined in Section 06.
+          </figcaption>
+          <p class="figure-action"><a href="figures/machine_mean_cpu_utilization.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-03">
+          <div class="figure-meta">
+            <span>FIGURE 03 / 10</span>
+            <span>RQ2 · Memory Distribution</span>
+          </div>
+          <h3>How is overall memory utilization distributed?</h3>
+          <a href="figures/memory_utilization_histogram.png" target="_blank" rel="noopener">
+            <img src="figures/memory_utilization_histogram.png"
+                 width="1620" height="828" loading="lazy"
+                 alt="Histogram of memory utilization percentages in 5-percentage-point bins, peaking at 50% to under 55%.">
+          </a>
+          <figcaption>
+            Grouped in 5-percentage-point bins, the modal bin is 50% to under 55% (32,646 observations), centered markedly higher than CPU utilization.
+          </figcaption>
+          <p class="figure-action"><a href="figures/memory_utilization_histogram.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-04">
+          <div class="figure-meta">
+            <span>FIGURE 04 / 10</span>
+            <span>RQ2 · Per-Machine Memory Ranking</span>
+          </div>
+          <h3>How widely does mean memory utilization vary across machines?</h3>
+          <a href="figures/machine_mean_memory_utilization.png" target="_blank" rel="noopener">
+            <img src="figures/machine_mean_memory_utilization.png"
+                 width="1620" height="828" loading="lazy"
+                 alt="Ranked scatter plot of mean memory utilization across 1,310 machines from highest to lowest.">
+          </a>
+          <figcaption>
+            Mean memory utilization across the 1,310 machines ranges from 4.44% to 84.46%, an end-to-end spread of roughly 80 percentage points.
+          </figcaption>
+          <p class="figure-action"><a href="figures/machine_mean_memory_utilization.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <p class="links">
+          <a href="tables/cpu_utilization_stats.csv">CPU Stats CSV</a>
+          <a href="tables/memory_utilization_stats.csv">Memory Stats CSV</a>
+        </p>
+      </section>
+
+      <!-- 05 RQ3 -->
+      <section id="correlation">
+        <h2>05 RQ3: CPU and Memory Correlation</h2>
+        <p>
+          Pairing CPU and memory utilization within each observation yields <strong>187,962 complete pairs</strong> (excluding 1 row missing CPU).
+          The Pearson correlation coefficient is <strong>r = 0.778209</strong>, indicating a strong positive linear association across all observations.
+        </p>
+
+        <figure class="figure-card" id="fig-05">
+          <div class="figure-meta">
+            <span>FIGURE 05 / 10</span>
+            <span>RQ3 · Joint Correlation</span>
+          </div>
+          <h3>Do CPU and memory utilization rise together?</h3>
+          <a href="figures/cpu_memory_scatter.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_memory_scatter.png"
+                 width="1440" height="1080" loading="lazy"
+                 alt="Scatter plot of CPU utilization on the horizontal axis versus memory utilization on the vertical axis, trending upward.">
+          </a>
+          <figcaption>
+            Each point represents one complete pair (187,962 points total). Despite the clear upward trend, memory usage still varies widely at similar CPU levels.
+            Because this pooled coefficient mixes cross-machine differences with repeated readings per machine, it does not establish causation.
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_memory_scatter.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <p class="links">
+          <a href="tables/cpu_memory_correlation.csv">Correlation CSV</a>
+        </p>
+      </section>
+
+      <!-- 06 RQ4 -->
+      <section id="machines">
+        <h2>06 RQ4: Per-Machine Usage Patterns and Volatility</h2>
+
+        <h3>Joint CPU and Memory Quadrants per Machine</h3>
+        <p>
+          We compute each machine's median CPU and median memory utilization over its valid readings, then join all <strong>1,310 machines</strong> by <code>machine_id</code>.
+          Taking the median of per-machine medians sets the relative cutoffs at <strong>27.40%</strong> for CPU and <strong>52.63%</strong> for memory.
+          Machines at or above a cutoff are classified as relatively higher; those below are relatively lower.
+        </p>
+
+        <table aria-label="Four relative per-machine resource usage quadrants">
+          <thead>
+            <tr>
+              <th scope="col">Usage Pattern</th>
+              <th scope="col">Machines</th>
+              <th scope="col">Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Higher CPU, Higher Memory</th>
+              <td>524</td>
+              <td>40.00%</td>
+            </tr>
+            <tr>
+              <th scope="row">Lower CPU, Lower Memory</th>
+              <td>523</td>
+              <td>39.92%</td>
+            </tr>
+            <tr>
+              <th scope="row">Higher CPU, Lower Memory</th>
+              <td>132</td>
+              <td>10.08%</td>
+            </tr>
+            <tr>
+              <th scope="row">Lower CPU, Higher Memory</th>
+              <td>131</td>
+              <td>10.00%</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">Total</th>
+              <td>1,310</td>
+              <td>100.00%</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <figure class="figure-card" id="fig-06">
+          <div class="figure-meta">
+            <span>FIGURE 06 / 10</span>
+            <span>RQ4 · Joint Quadrants</span>
+          </div>
+          <h3>Which machines show asymmetric CPU vs. memory utilization?</h3>
+          <a href="figures/cpu_memory_machine_quadrants.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_memory_machine_quadrants.png"
+                 width="1776" height="1184" loading="lazy"
+                 alt="Four-quadrant scatter plot of per-machine median CPU utilization versus median memory utilization.">
+          </a>
+          <figcaption>
+            Each point is one machine. Roughly 80% fall in the both-high or both-low quadrants, while <strong>263 machines (20.08%)</strong>
+            fall into asymmetric quadrants (132 CPU-skewed at bottom-right; 131 memory-skewed at top-left).
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_memory_machine_quadrants.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <p class="links">
+          <a href="tables/cpu_memory_machine_groups.csv">Quadrant Summary CSV</a>
+          <a href="tables/cpu_memory_machine_patterns.csv">Per-Machine Patterns CSV</a>
+        </p>
+
+        <h3>Per-Machine Volatility (Median × IQR) and 12-Hour Time Series</h3>
+        <p>
+          To evaluate within-machine stability over the 12-hour window, we use the interquartile range (IQR = P75 − P25) to measure the spread of the middle half of readings.
+          For each resource independently, machines with IQR at or above the 75th percentile (CPU cutoff ~13.26 pp; memory cutoff ~10.33 pp) are grouped as "High Volatility."
+          The remaining machines are split by median utilization into "Consistently Busy" (higher median) and "Mostly Idle" (lower median).
+        </p>
+
+        <table aria-label="Machine counts by median and IQR classification">
+          <thead>
+            <tr>
+              <th scope="col">Pattern Group</th>
+              <th scope="col">CPU (Machines)</th>
+              <th scope="col">Memory (Machines)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">High Volatility (IQR ≥ P75)</th>
+              <td>328</td>
+              <td>328</td>
+            </tr>
+            <tr>
+              <th scope="row">Remaining Higher Median (Consistently Busy)</th>
+              <td>503</td>
+              <td>521</td>
+            </tr>
+            <tr>
+              <th scope="row">Remaining Lower Median (Mostly Idle)</th>
+              <td>479</td>
+              <td>461</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <figure class="figure-card" id="fig-07">
+          <div class="figure-meta">
+            <span>FIGURE 07 / 10</span>
+            <span>RQ4 · CPU Volatility Groups</span>
+          </div>
+          <h3>How do machines cluster by CPU median and IQR?</h3>
+          <a href="figures/cpu_median_iqr_scatter.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_median_iqr_scatter.png"
+                 width="2357" height="1496" loading="lazy"
+                 alt="Scatter plot of per-machine CPU IQR versus CPU median showing three classification groups.">
+          </a>
+          <figcaption>
+            917 machines (70.0%) fall within IQR 10–15 pp and median CPU 15%–35%.
+            The six representative machines are Consistently Busy (1051, 910), Mostly Idle (498, 208), and High Volatility (835, 1215).
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_median_iqr_scatter.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-08">
+          <div class="figure-meta">
+            <span>FIGURE 08 / 10</span>
+            <span>RQ4 · CPU 12-Hour Time Series</span>
+          </div>
+          <h3>How do representative CPU machines behave over 12 hours?</h3>
+          <a href="figures/cpu_representative_12h.png" target="_blank" rel="noopener">
+            <img src="figures/cpu_representative_12h.png"
+                 width="2665" height="1947" loading="lazy"
+                 alt="12-hour CPU utilization time series for six representative machines across three groups.">
+          </a>
+          <figcaption>
+            Two representative machines with complete 144-point coverage are selected from each group and plotted on shared 0–12 h and 0–100% axes.
+          </figcaption>
+          <p class="figure-action"><a href="figures/cpu_representative_12h.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-09">
+          <div class="figure-meta">
+            <span>FIGURE 09 / 10</span>
+            <span>RQ4 · Memory Volatility Groups</span>
+          </div>
+          <h3>How do machines cluster by memory median and IQR?</h3>
+          <a href="figures/memory_median_iqr_scatter.png" target="_blank" rel="noopener">
+            <img src="figures/memory_median_iqr_scatter.png"
+                 width="2357" height="1496" loading="lazy"
+                 alt="Scatter plot of per-machine memory IQR versus memory median showing three classification groups.">
+          </a>
+          <figcaption>
+            984 machines (75.1%) lie within IQR 6–12 pp and median memory 30%–65%.
+            The six representative machines are Consistently Busy (5, 669), Mostly Idle (421, 208), and High Volatility (277, 334).
+          </figcaption>
+          <p class="figure-action"><a href="figures/memory_median_iqr_scatter.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <figure class="figure-card" id="fig-10">
+          <div class="figure-meta">
+            <span>FIGURE 10 / 10</span>
+            <span>RQ4 · Memory 12-Hour Time Series</span>
+          </div>
+          <h3>How do representative memory machines behave over 12 hours?</h3>
+          <a href="figures/memory_representative_12h.png" target="_blank" rel="noopener">
+            <img src="figures/memory_representative_12h.png"
+                 width="2665" height="1947" loading="lazy"
+                 alt="12-hour memory utilization time series for six representative machines across three groups.">
+          </a>
+          <figcaption>
+            Six representative machines with complete 144-point memory coverage plotted on identical axes, enabling direct stability comparison against Figure 08.
+          </figcaption>
+          <p class="figure-action"><a href="figures/memory_representative_12h.png" target="_blank" rel="noopener">View full-size figure ↗</a></p>
+        </figure>
+
+        <p class="links">
+          <a href="tables/cpu_machine_patterns.csv">CPU Patterns CSV</a>
+          <a href="tables/memory_machine_patterns.csv">Memory Patterns CSV</a>
+        </p>
+      </section>
+
+      <!-- 07 Discussion & OS Concepts -->
+      <section id="discussion">
+        <h2>07 Discussion and Operating Systems Concepts</h2>
+
+        <article class="discussion-item">
+          <h3>1. Why Typical Memory Utilization Exceeds CPU Utilization (RQ1 &amp; RQ2)</h3>
+          <p>
+            Median memory utilization (<strong>51.24%</strong>) exceeds median CPU utilization (<strong>26.26%</strong>) by <strong>24.98 percentage points</strong>,
+            and P95 memory reaches 67.44% versus 43.86% for CPU. At the machine level, per-machine mean memory reaches up to 84.46%, well above the highest per-machine mean CPU of 47.27%.
+          </p>
+          <p>
+            From an operating systems resource-management perspective, this gap aligns with the fundamental difference between the two resources:
+          </p>
+          <ul>
+            <li><strong>Memory is capacity-bound</strong>: Long-running services, in-memory data structures, OS page caches, and container memory reservations continuously occupy physical RAM even during quieter compute periods, keeping utilization steadily elevated.</li>
+            <li><strong>CPU is time-shared</strong>: Running CPU persistently near saturation sharply lengthens ready-queue wait times and degrades response latency, so clusters typically retain greater CPU headroom to absorb bursts.</li>
+          </ul>
+          <p>
+            Because this trace only reports host-level percentage utilization, these are grounded OS-level interpretations rather than directly measured cache or quota breakdowns; verifying exact causes requires finer-grained container and kernel telemetry.
+          </p>
+        </article>
+
+        <article class="discussion-item">
+          <h3>2. Meaning and Boundaries of Strong Positive Correlation (RQ3)</h3>
+          <p>
+            Across 187,962 complete pairs, Pearson <strong>r = 0.778209</strong> shows that higher CPU usage generally coincides with higher memory usage.
+            In multi-tenant clusters, placing more tasks or services on a host naturally tends to increase both compute demand and memory footprint together.
+          </p>
+          <ul>
+            <li><strong>Correlation is not causation</strong>: A high positive coefficient does not mean higher CPU causes higher memory usage or vice versa; both are likely driven by shared workload scale on each host.</li>
+            <li><strong>Pooled multi-level observations</strong>: Combining all 1,310 machines across all timestamps blends cross-machine baseline differences (busy vs. lightly loaded hosts) with within-machine temporal fluctuations.</li>
+            <li><strong>Substantial residual spread</strong>: As Figure 05 shows, memory utilization spans a wide range even at similar CPU levels, consistent with the ~20% asymmetric machines identified in Section 06.</li>
+          </ul>
+        </article>
+
+        <article class="discussion-item">
+          <h3>3. Scheduling Implications of Asymmetric and Volatile Hosts (RQ4)</h3>
+          <p>
+            While roughly 80% of machines sit in the both-high (524) or both-low (523) quadrants, <strong>263 machines (20.08%)</strong>
+            fall into asymmetric quadrants (132 CPU-skewed, 131 memory-skewed). Meanwhile, <strong>328 machines</strong> per resource fall in the top-quartile volatility group,
+            with median per-machine CPU IQR (~12 pp) exceeding memory IQR (8.88 pp).
+          </p>
+          <ul>
+            <li><strong>Multi-dimensional scheduling and resource stranding</strong>: Cluster schedulers solve a multi-dimensional bin-packing problem across CPU and memory. When a machine nears one resource limit while leaving the other abundant, remaining capacity can become stranded and difficult to allocate.</li>
+            <li><strong>Mixed workloads and OS resource isolation</strong>: Production clusters often co-locate latency-sensitive online services with batch jobs to boost utilization. Wide differences in 12-hour volatility highlight the importance of OS-level isolation mechanisms (such as cgroups quotas, CPU shares, and memory limits) alongside dynamic scheduling.</li>
+            <li><strong>Relative cutoffs vs. confirmed bottlenecks</strong>: Quadrant and volatility cutoffs are data-driven relative thresholds within these 1,310 machines. Confirming real contention or memory pressure (such as thrashing, paging, or OOM kills) requires workload, hardware capacity, and latency metrics.</li>
+          </ul>
+        </article>
+
+        <article class="discussion-item">
+          <h3>4. Limitations</h3>
+          <ul>
+            <li><strong>Time window and sample scope</strong>: Results cover only ~12 hours and 1,310 machines in <code>server_usage.csv</code>, without multi-day cycles or broader cluster generalization.</li>
+            <li><strong>Normalized metrics</strong>: Utilization percentages cannot be mapped to physical cores or GB, and the absence of latency or workload labels precludes direct bottleneck diagnosis.</li>
+            <li><strong>Statistical aggregation</strong>: Cluster-wide statistics weight observations equally, and pooled Pearson correlation does not separate within-machine from between-machine variance or establish causality.</li>
+          </ul>
+        </article>
+      </section>
+
+      <!-- 08 What We Learned -->
+      <section id="learning">
+        <h2>08 What We Learned</h2>
+        <div class="card-grid">
+          <article class="info-card">
+            <span class="card-tag">1140448</span>
+            <h3>陳柏勳</h3>
+            <p>Analyzing the Alibaba cluster trace helped connect textbook OS concepts with real data. Seeing the large gap between busy and idle machines—and tighter memory than CPU—also taught me that thorough data validation and cleaning must come before drawing conclusions.</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">1140424</span>
+            <h3>莊弘詣</h3>
+            <p>Working with Alibaba server data showed me how uneven hardware resource allocation leads to waste. Overall, the servers showed relatively balanced utilization across much of the cluster, suggesting fairly steady cluster management.</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">1140440</span>
+            <h3>胡晉嘉</h3>
+            <p>Through this project, I gained a clearer understanding of the relationship between CPU and memory, their utilization distributions and fluctuations, and how system software behaves in practice.</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">1140459</span>
+            <h3>廖湘倚</h3>
+            <p>This report taught me how to transform raw trace data into meaningful insights and apply statistical methods to uncover resource usage differences across machines, strengthening my data analysis and interpretation skills.</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">1140438</span>
+            <h3>陳柏寧</h3>
+            <p>Examining records from over a thousand machines revealed how dramatically server loads can differ. You cannot rely on a single overall average to draw conclusions, which gave me a real appreciation for the complexity of practical system performance tuning.</p>
+          </article>
+          <article class="info-card">
+            <span class="card-tag">1140419</span>
+            <h3>楊豐澤</h3>
+            <p>This project gave me deeper insight into how utilization evolves across different machines and time points, letting me observe uneven resource distribution firsthand and appreciate operating system scheduling even more.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 09 Conclusion & Future Work -->
+      <section id="conclusion">
+        <h2>09 Conclusion and Future Work</h2>
+        <p>
+          Using 187,963 server observations from Alibaba Cluster Trace 2017, this project addressed four research questions:
+          over the 12-hour observation window, typical memory utilization (median 51.24%) is substantially higher than CPU utilization (median 26.26%);
+          pooled CPU and memory readings exhibit a strong positive linear correlation (<code>r = 0.778209</code>);
+          yet per-machine analysis shows that 263 machines (20.08%) lean toward only one resource and volatility varies sharply across hosts.
+        </p>
+        <p>
+          <strong>Future work:</strong>
+          Combining <code>server_event.csv</code>, <code>container_usage.csv</code>, and <code>batch_instance.csv</code> from the same trace
+          would allow investigating how online containers and offline batch workloads drive single-host volatility and asymmetry,
+          as well as tracking whether machine patterns shift over longer time horizons.
+        </p>
+      </section>
+
+      <!-- 10 Reproducibility -->
+      <section id="reproduce">
+        <h2>10 Code and Reproducibility</h2>
+        <p>
+          After cloning the repository and obtaining the raw <code>server_usage.csv</code> from the official Alibaba trace release,
+          run the following PowerShell commands from the project root to set up the environment, run tests, and regenerate all tables and figures.
+        </p>
+        <pre><code># 1. Clone repository and create Python 3.11 virtual environment
+git clone https://github.com/Eden1111/OS-Final-Project.git
+cd OS-Final-Project
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 2. Run unit tests and validate raw CSV (Phase 1)
+.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -X utf8 .\src\check_data.py '.\資料\server_usage.csv'
+
+# 3. Run data cleaning and RQ1–RQ4 analyses (Phases 2–6)
+$projectPython = '.\.venv\Scripts\python.exe'
+$cleanCsv = '.\data\processed\server_usage_clean.csv'
+$cpuPatterns = '.\outputs\tables\cpu_machine_patterns.csv'
+$memoryPatterns = '.\outputs\tables\memory_machine_patterns.csv'
+
+&amp; $projectPython -X utf8 -m src.data_cleaning '.\資料\server_usage.csv'
+&amp; $projectPython -X utf8 -m src.cpu_analysis $cleanCsv
+&amp; $projectPython -X utf8 -m src.memory_analysis $cleanCsv
+&amp; $projectPython -X utf8 -m src.correlation_analysis $cleanCsv
+&amp; $projectPython -X utf8 -m src.cpu_patterns $cleanCsv
+&amp; $projectPython -X utf8 -m src.memory_patterns $cleanCsv
+&amp; $projectPython -X utf8 -m src.joint_machine_patterns $cpuPatterns $memoryPatterns</code></pre>
+        <p class="note">
+          Histograms on this page use the repository's cleaned CSV. Re-cleaning from raw text may shift a tiny number of observations on bin boundaries due to floating-point rounding (Pearson <code>r</code> remains identical to six decimal places).
+        </p>
+        <p class="links">
+          <a href="https://github.com/Eden1111/OS-Final-Project" target="_blank" rel="noopener">GitHub Repository &amp; README ↗</a>
+          <a href="https://github.com/Eden1111/OS-Final-Project/blob/main/PROGRAM_DOCUMENTATION.md" target="_blank" rel="noopener">Program Documentation ↗</a>
+          <a href="https://github.com/Eden1111/OS-Final-Project/blob/main/docs/index.md" target="_blank" rel="noopener">Markdown Report (Chinese) ↗</a>
+        </p>
+      </section>
+
+      <!-- 11 References & Team Contributions -->
+      <section id="references">
+        <h2>11 References and Team Contributions</h2>
+
+        <h3>References</h3>
+        <ol>
+          <li><a href="https://github.com/alibaba/clusterdata/blob/master/cluster-trace-v2017/README2017.md" target="_blank" rel="noopener">Alibaba Cluster Trace 2017 — Download &amp; Verification Guide (README2017.md) ↗</a></li>
+          <li><a href="https://github.com/alibaba/clusterdata/blob/master/cluster-trace-v2017/trace_201708.md" target="_blank" rel="noopener">Alibaba Cluster Trace 2017 — Format &amp; Utilization Definitions (trace_201708.md) ↗</a></li>
+          <li><a href="https://github.com/alibaba/clusterdata/blob/master/cluster-trace-v2017/schema.csv" target="_blank" rel="noopener">Alibaba Cluster Trace 2017 — Official Schema (schema.csv) ↗</a></li>
+          <li><a href="https://pandas.pydata.org/docs/" target="_blank" rel="noopener">pandas Documentation ↗</a> — Data cleaning, grouping, summary statistics, and correlation.</li>
+          <li><a href="https://matplotlib.org/stable/" target="_blank" rel="noopener">Matplotlib Documentation ↗</a> — Histograms, ranked comparisons, scatter plots, and time series.</li>
+        </ol>
+
+        <h3>Team Contributions</h3>
+        <table class="team-table" aria-label="Team member roles and contribution shares">
+          <thead>
+            <tr>
+              <th scope="col">Student ID &amp; Name</th>
+              <th scope="col">Primary Responsibilities</th>
+              <th scope="col">Contribution</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">1140424 莊弘詣</th>
+              <td>Website setup, data download, data cleaning &amp; analysis, overall integration</td>
+              <td>25%</td>
+            </tr>
+            <tr>
+              <th scope="row">1140419 楊豐澤</th>
+              <td>RQ4: Per-machine resource differences and volatility comparison</td>
+              <td>14%</td>
+            </tr>
+            <tr>
+              <th scope="row">1140448 陳柏勳</th>
+              <td>Overall progress tracking, RQ3: CPU and memory correlation analysis</td>
+              <td>19%</td>
+            </tr>
+            <tr>
+              <th scope="row">1140438 陳柏寧</th>
+              <td>Operating systems concepts synthesis and discussion</td>
+              <td>14%</td>
+            </tr>
+            <tr>
+              <th scope="row">1140440 胡晉嘉</th>
+              <td>RQ1 &amp; RQ2: CPU and memory utilization distribution analysis</td>
+              <td>14%</td>
+            </tr>
+            <tr>
+              <th scope="row">1140459 廖湘倚</th>
+              <td>Summary writing and reference/data gathering support</td>
+              <td>14%</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">Total</th>
+              <td>All 6 team members</td>
+              <td>100%</td>
+            </tr>
+          </tfoot>
+        </table>
+      </section>
+
+      <footer class="report-footer">
+        <span>Operating Systems Final Project | Group 10 | CPU and Memory Utilization Analysis in Alibaba Cluster Trace 2017</span>
+        <span><a href="#overview">Back to top ↑</a></span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

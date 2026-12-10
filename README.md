@@ -2,7 +2,7 @@
 
 本專題以 Alibaba Cluster Trace 2017 的 `server_usage.csv` 分析 CPU 與記憶體使用率的分布、相關性，以及機器間的使用差異。完整規劃見 `PROJECT_PLAN.md`。
 
-[瀏覽器版結果報告](docs/index.html) · [Markdown 版報告](docs/index.md)
+[瀏覽器版結果報告（中文）](docs/index.html) · [English Report](docs/en.html) · [Markdown 版報告](docs/index.md)
 
 ## 資料來源
 
@@ -158,4 +158,4 @@ Pearson `r` 介於 -1 和 1，用來描述兩個欄位的線性關聯。正值�
 
 ## Phase 8 網頁報告
 
-在編輯器開啟 `docs/index.html` 即可修改正文與標記 `[待補充]` / `[待填]` 的框架區塊（討論、學習心得與團隊分工）。章節用 `<section>` 標記，標題在 `<h1>` 至 `<h3>`，段落在 `<p>`，圖說在 `<figcaption>`。存檔後重新整理瀏覽器即可查看。配色和排版在 `docs/report.css`。若重新執行分析腳本更新 `outputs/`，發布前請同步複製更新後的圖檔與 CSV 到 `docs/figures/` 及 `docs/tables/`。
+在編輯器開啟 `docs/index.html`（中文版）或 `docs/en.html`（英文版）即可修改正文，兩頁右上角與側邊欄皆提供中英文互相切換按鈕。章節用 `<section>` 標記，標題在 `<h1>` 至 `<h3>`，段落在 `<p>`，圖說在 `<figcaption>`。存檔後重新整理瀏覽器即可查看。配色和排版共用 `docs/report.css`。若重新執行分析腳本更新 `outputs/`，發布前請同步複製更新後的圖檔與 CSV 到 `docs/figures/` 及 `docs/tables/`。
