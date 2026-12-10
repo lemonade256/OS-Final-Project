@@ -275,7 +275,7 @@ RQ4 的雙資源比較在 `src.cpu_patterns` 和 `src.memory_patterns` 產生逐
 
 以下列出 Phase 2–6 的輸出。實際驗證狀態列於第 11 節。
 
-Phase 7 將現有分析結果整理為 `docs/index.html`，搭配 `docs/report.css` 和 `docs/index.md`。
+Phase 7 將現有分析結果整理為 `docs/index.html` 與 `docs/report.css`（早期曾一併產生 `docs/index.md`，已於 Phase 8 雙語網頁定稿後移除）。
 
 Phase 8 的網頁報告提供中文版（`docs/index.html`）與英文版（`docs/en.html`），共用純色配色（`docs/report.css`）、11 節章節導覽與中英文雙向切換按鈕，並將報告引用的 10 張圖表與 9 份 CSV 同步放置於 `docs/figures/` 與 `docs/tables/`，使 `docs/` 可獨立部署於 GitHub Pages（`/docs` 資料夾）。
 
@@ -443,3 +443,4 @@ CPU 與記憶體使用率以百分比記錄，樣本標準差以百分點解讀�
 | Phase 8（2026-12-10） | `docs/index.html`、`docs/report.css` | 改用純色與單欄正文，分行整理 HTML，補上研究背景和未來工作 | 讓網頁易讀，並方便手動修改文字 |
 | Phase 8 路徑與框架補強（2026-12-10） | `docs/index.html`、`docs/report.css`、`docs/index.md`、`README.md`、`PROGRAM_DOCUMENTATION.md`，並同步複製資產至 `docs/figures/` 與 `docs/tables/` | 修正為 `/docs` 自包含相對路徑與 GitHub 連結；補齊資料規格與清理表、10 張圖表呈現、討論、學習心得、重現步驟、參考文獻、團隊分工與頁尾框架 | 支援 GitHub Pages `/docs` 部署不破圖，並補齊期末報告必備架構供組員自行填寫 |
 | Phase 8 內容完稿與英文版網頁（2026-12-10） | 新增 `docs/en.html`，修改 `docs/index.html`、`docs/report.css`、`README.md`、`PROGRAM_DOCUMENTATION.md` | 補完第 07 節討論、第 08 節六位組員心得、修正第 11 節分工與 RQ 編號、清除多餘註解與錯誤字樣、補上第 10 組標示，並新增完整英文版與中英文雙向切換鈕 | 完整定稿中英文雙語網頁報告並支援中英文自由切換 |
+| 精簡儲存庫冗餘文件（2026-12-10） | 刪除 `docs/index.md`、`說明.md`；修改 `README.md`、`docs/index.html`、`docs/en.html`、`PROGRAM_DOCUMENTATION.md` | 移除已過時的精簡 Markdown 報告與重疊的檔案簡介表，同步清除對應連結 | 保持 GitHub 專案結構精簡且不留死連結 |

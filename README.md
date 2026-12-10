@@ -2,7 +2,7 @@
 
 本專題以 Alibaba Cluster Trace 2017 的 `server_usage.csv` 分析 CPU 與記憶體使用率的分布、相關性，以及機器間的使用差異。完整規劃見 `PROJECT_PLAN.md`。
 
-[瀏覽器版結果報告（中文）](docs/index.html) · [English Report](docs/en.html) · [Markdown 版報告](docs/index.md)
+[瀏覽器版結果報告（中文）](docs/index.html) · [English Report](docs/en.html)
 
 ## 資料來源
 
